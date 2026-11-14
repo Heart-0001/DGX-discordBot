@@ -34,6 +34,9 @@ _PENALIZED = re.compile(
 )
 
 
+UWU_PLAYLIST = 'https://music.youtube.com/playlist?list=PL73s0qFF67cncqYB3NbbfjhDH3XmlMIU_&si=vnDW4CX25FvU8o7S'
+
+
 class TrackedSource(discord.PCMVolumeTransformer):
     """PCMVolumeTransformer + 計算實際送出的 20ms 音框數，給 /lyrics 對時用(暫停時不會增加)。"""
 
@@ -116,6 +119,7 @@ class MusicCog(commands.Cog):
         # ── voice watchdog ──
         self._manual_discard: set[int] = set()   # 被 /disconnect 過的 guild,別自動拉回
         self._watchdog_task = None               # asyncio.Task
+        self._auto_uwu_busy: set[int] = set()    # 正在幫擁有者自動放 uwu 的 guild
 
     def get_state(self, guild_id: int) -> GuildMusicState:
         return self._states.setdefault(guild_id, GuildMusicState())
@@ -1042,8 +1046,59 @@ class MusicCog(commands.Cog):
 
     @app_commands.command(name='uwu', description='隨機播放預設清單 (uwu)')
     async def uwu(self, interaction: discord.Interaction):
-        UWU_PLAYLIST = 'https://music.youtube.com/playlist?list=PL73s0qFF67cncqYB3NbbfjhDH3XmlMIU_&si=vnDW4CX25FvU8o7S'
         await self.randomlist.callback(self, interaction, UWU_PLAYLIST)
+
+    # ── 擁有者進語音 → bot 不在語音、或在同一頻道閒著 → 自動放 uwu ──────
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member, before, after):
+        if member.bot or after.channel is None or before.channel == after.channel:
+            return   # 只看「進入 / 換到」某個頻道；靜音、開鏡頭之類不算
+        guild = member.guild
+        if after.channel == guild.afk_channel:
+            return
+        vc = guild.voice_client
+        if vc is not None and vc.is_connected():
+            if vc.channel != after.channel:
+                return   # bot 在別的頻道陪別人，不搶
+            if vc.is_playing() or vc.is_paused():
+                return   # 在播或手動暫停都不動
+        if guild.id in self._auto_uwu_busy:
+            return
+        if not await self.bot.is_owner(member):
+            return
+        self._auto_uwu_busy.add(guild.id)
+        try:
+            await self._auto_uwu(guild, after.channel)
+        except Exception as e:
+            log.error(f'自動 uwu 失敗 [{guild.name}]: {e!r}')
+        finally:
+            self._auto_uwu_busy.discard(guild.id)
+
+    async def _auto_uwu(self, guild, channel):
+        # 先抓清單再進頻道：抓失敗就別進去乾坐著
+        songs = await self.fetch_info(UWU_PLAYLIST)
+        if not songs:
+            return
+        random.shuffle(songs)
+        first, rest = songs[0], songs[1:]
+        await self._ensure_stream_url(first)
+        # 抓清單要好幾秒：這段時間有人點了歌、bot 被叫去別的頻道 → 放棄
+        vc = guild.voice_client
+        if vc is not None and vc.is_connected():
+            if vc.channel != channel or vc.is_playing() or vc.is_paused():
+                return
+        else:
+            if vc is not None:
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+            vc = await channel.connect()
+        state = self.get_state(guild.id)
+        state.queue.extend(rest)
+        self._manual_discard.discard(guild.id)
+        self._start_song(guild.id, vc, state, first)
+        log.info(f'👋 擁有者進語音，自動播 uwu [{guild.name}] {len(songs)} 首')   # 不發文字通知(使用者要求)
 
     @app_commands.command(name='nextplay', description='插入歌曲到下一首播放')
     @app_commands.describe(query='YouTube 連結或歌曲名稱關鍵字')

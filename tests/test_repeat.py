@@ -35,7 +35,15 @@ discord_stub.Interaction = MagicMock
 
 ext_stub = types.ModuleType('discord.ext')
 commands_stub = types.ModuleType('discord.ext.commands')
-commands_stub.Cog = object
+
+
+class _CogStub:
+    @staticmethod
+    def listener(*args, **kwargs):
+        return lambda fn: fn
+
+
+commands_stub.Cog = _CogStub
 commands_stub.Bot = MagicMock
 
 app_commands_stub = types.ModuleType('discord.app_commands')

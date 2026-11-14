@@ -1,4 +1,5 @@
 """擁有者進語音：bot 不在語音 → 進來放 uwu；bot 在同頻道閒著 → 直接放 uwu。"""
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -99,6 +100,68 @@ class TestAutoUwu(unittest.IsolatedAsyncioTestCase):
         cog._start_song.assert_not_called()
         after.channel.connect.assert_not_awaited()
         self.assertEqual(cog._auto_uwu_busy, set())
+
+
+
+def tick_case(*, owner_here=True, **kw):
+    cog, vc, member, before, after = setup_case(**kw)
+    vc.guild = member.guild
+    vc.channel.voice_states = {111: object(), 999: object()}   # 999 = bot 自己
+    cog.bot.user = MagicMock(id=999)
+    cog.bot.voice_clients = [vc]
+    cog.bot.is_owner = AsyncMock(side_effect=lambda u: owner_here and u.id == 111)
+    cog._kick_auto_uwu = AsyncMock()
+    return cog, vc
+
+
+class TestAutoUwuTick(unittest.IsolatedAsyncioTestCase):
+    async def run_ticks(self, cog, n):
+        idle = {}
+        for _ in range(n):
+            await cog._auto_uwu_tick(idle)
+        await asyncio.sleep(0)   # 讓 ensure_future 跑起來
+
+    async def test_idle_with_owner_kicks_after_two_ticks(self):
+        cog, vc = tick_case()
+        await self.run_ticks(cog, 1)
+        cog._kick_auto_uwu.assert_not_awaited()
+        await self.run_ticks(cog, 2)
+        cog._kick_auto_uwu.assert_awaited()
+
+    async def test_owner_not_in_channel(self):
+        cog, vc = tick_case(owner_here=False)
+        await self.run_ticks(cog, 5)
+        cog._kick_auto_uwu.assert_not_awaited()
+
+    async def test_playing_paused_or_queue(self):
+        for kw in ({'playing': True}, {'paused': True}):
+            cog, vc = tick_case(**kw)
+            await self.run_ticks(cog, 5)
+            cog._kick_auto_uwu.assert_not_awaited()
+        cog, vc = tick_case()
+        cog.get_state(1).queue.append(make_song())
+        await self.run_ticks(cog, 5)
+        cog._kick_auto_uwu.assert_not_awaited()
+
+    async def test_stop_hold(self):
+        cog, vc = tick_case()
+        cog.get_state(1).auto_uwu_hold = True
+        await self.run_ticks(cog, 5)
+        cog._kick_auto_uwu.assert_not_awaited()
+
+    async def test_autoplay_waits_longer(self):
+        cog, vc = tick_case()
+        cog.get_state(1).autoplay = True
+        await self.run_ticks(cog, 5)
+        cog._kick_auto_uwu.assert_not_awaited()
+        await self.run_ticks(cog, 10)
+        cog._kick_auto_uwu.assert_awaited()
+
+    async def test_owner_rejoin_clears_hold(self):
+        cog, vc, member, before, after = setup_case()
+        cog.get_state(1).auto_uwu_hold = True
+        await cog.on_voice_state_update(member, before, after)
+        cog._start_song.assert_called_once()
 
 
 if __name__ == '__main__':

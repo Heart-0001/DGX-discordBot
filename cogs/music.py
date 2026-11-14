@@ -94,6 +94,7 @@ class GuildMusicState:
     current_started_mono: float = 0.0       # 斷點續播:目前這曲开播的 monotonic 時間戳
     stop_token: int = 0                     # /stop 時 +1，讓 in-flight _play_next 知道已停
     start_retried: bool = False             # 目前這曲是否已是「起播即死」後的重試
+    auto_uwu_hold: bool = False             # /stop 過 → 先別自動接 uwu(有歌起播或擁有者重進語音才解除)
 
 
 class MusicCog(commands.Cog):
@@ -330,6 +331,7 @@ class MusicCog(commands.Cog):
     ):
         state.current = song
         state.start_retried = is_retry
+        state.auto_uwu_hold = False
         if voice_client.channel is not None:
             state.want_voice = True
             state.voice_channel_id = voice_client.channel.id
@@ -1048,44 +1050,82 @@ class MusicCog(commands.Cog):
     async def uwu(self, interaction: discord.Interaction):
         await self.randomlist.callback(self, interaction, UWU_PLAYLIST)
 
-    # ── 擁有者進語音 → bot 不在語音、或在同一頻道閒著 → 自動放 uwu ──────
+    # ── 擁有者跟 bot 同頻道、沒在播 → 自動接 uwu ──────────────────
+    # 兩個入口：擁有者進語音(bot 不在語音就自己進來)；watchdog 每 3 秒看
+    # 「擁有者在 bot 的頻道 + 沒播沒暫停 + 隊列空」(/come 進來、別人的歌播完都算)。
+    AUTO_UWU_IDLE_TICKS = 2            # 閒置連續幾輪(×3s)才接，避開換歌的空檔
+    AUTO_UWU_IDLE_TICKS_AUTOPLAY = 10  # 開著 autoplay → 讓 autoplay 先接，約 30s 還沒聲音才補
+
     @commands.Cog.listener()
     async def on_voice_state_update(self, member, before, after):
         if member.bot or after.channel is None or before.channel == after.channel:
             return   # 只看「進入 / 換到」某個頻道；靜音、開鏡頭之類不算
+        if not await self.bot.is_owner(member):
+            return
         guild = member.guild
         if after.channel == guild.afk_channel:
-            return
+            return log.info(f'自動 uwu 略過 [{guild.name}]：AFK 頻道')
         vc = guild.voice_client
         if vc is not None and vc.is_connected():
             if vc.channel != after.channel:
-                return   # bot 在別的頻道陪別人，不搶
+                return log.info(f'自動 uwu 略過 [{guild.name}]：bot 在別的頻道 {vc.channel.name}')
             if vc.is_playing() or vc.is_paused():
-                return   # 在播或手動暫停都不動
+                return
+        self.get_state(guild.id).auto_uwu_hold = False   # 擁有者重進 = 重新開始
+        await self._kick_auto_uwu(guild, after.channel, '擁有者進語音')
+
+    async def _kick_auto_uwu(self, guild, channel, why: str):
         if guild.id in self._auto_uwu_busy:
             return
-        if not await self.bot.is_owner(member):
-            return
+        log.info(f'自動 uwu 開始 [{guild.name}] → {channel.name}：{why}')
         self._auto_uwu_busy.add(guild.id)
         try:
-            await self._auto_uwu(guild, after.channel)
+            await self._auto_uwu(guild, channel)
         except Exception as e:
             log.error(f'自動 uwu 失敗 [{guild.name}]: {e!r}')
         finally:
             self._auto_uwu_busy.discard(guild.id)
 
+    async def _owner_in(self, channel) -> bool:
+        for uid in getattr(channel, 'voice_states', {}) or {}:
+            if uid != self.bot.user.id and await self.bot.is_owner(discord.Object(id=uid)):
+                return True
+        return False
+
+    async def _auto_uwu_tick(self, idle: dict):
+        """watchdog 每輪呼叫：擁有者在 bot 的頻道、閒置夠久 → 自動接 uwu。"""
+        for vc in list(self.bot.voice_clients):
+            guild = vc.guild
+            gid = guild.id
+            if not vc.is_connected() or vc.is_playing() or vc.is_paused():
+                idle.pop(gid, None)
+                continue
+            state = self.get_state(gid)
+            if state.queue or state.auto_uwu_hold or gid in self._auto_uwu_busy \
+                    or not await self._owner_in(vc.channel):
+                idle.pop(gid, None)
+                continue
+            idle[gid] = idle.get(gid, 0) + 1
+            need = self.AUTO_UWU_IDLE_TICKS_AUTOPLAY if state.autoplay else self.AUTO_UWU_IDLE_TICKS
+            if idle[gid] >= need:
+                idle.pop(gid, None)
+                asyncio.ensure_future(self._kick_auto_uwu(guild, vc.channel, '同頻道閒置'))
+
     async def _auto_uwu(self, guild, channel):
         # 先抓清單再進頻道：抓失敗就別進去乾坐著
         songs = await self.fetch_info(UWU_PLAYLIST)
         if not songs:
+            log.warning('自動 uwu：清單是空的')
             return
         random.shuffle(songs)
         first, rest = songs[0], songs[1:]
         await self._ensure_stream_url(first)
+        log.info(f'自動 uwu：清單 {len(songs)} 首、串流已取得，準備起播')
         # 抓清單要好幾秒：這段時間有人點了歌、bot 被叫去別的頻道 → 放棄
         vc = guild.voice_client
         if vc is not None and vc.is_connected():
             if vc.channel != channel or vc.is_playing() or vc.is_paused():
+                log.info('自動 uwu：抓清單期間狀態變了(有人點歌 / bot 換頻道)，放棄')
                 return
         else:
             if vc is not None:
@@ -1093,7 +1133,8 @@ class MusicCog(commands.Cog):
                     await vc.disconnect(force=True)
                 except Exception:
                     pass
-            vc = await channel.connect()
+            vc = await asyncio.wait_for(channel.connect(), timeout=30)
+            log.info('自動 uwu：已進語音')
         state = self.get_state(guild.id)
         state.queue.extend(rest)
         self._manual_discard.discard(guild.id)
@@ -1212,6 +1253,7 @@ class MusicCog(commands.Cog):
         state.current = None
         state.autoplay_prefetch = None
         state.stop_token += 1   # 讓 in-flight 的 _play_next 在 await 醒來後放棄
+        state.auto_uwu_hold = True   # 不然 watchdog 幾秒後又自動接 uwu，/stop 等於沒用
 
         if vc:
             vc.stop()
@@ -1459,8 +1501,13 @@ class MusicCog(commands.Cog):
         """每 3 秒檢查一次:還想播,但語音掉線 → 指數退避重連。"""
         attempts: dict = {}
         stalled: dict = {}
+        uwu_idle: dict = {}
         while True:
             await asyncio.sleep(3)
+            try:
+                await self._auto_uwu_tick(uwu_idle)
+            except Exception as e:
+                log.error(f'自動 uwu 檢查失敗: {e!r}')
             for guild_id in list(self._states.keys()):
                 state = self._states.get(guild_id)
                 if state is None or not state.want_voice:

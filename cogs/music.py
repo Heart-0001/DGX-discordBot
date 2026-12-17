@@ -263,7 +263,10 @@ class MusicCog(commands.Cog):
             sys.executable, '-m', 'yt_dlp',
             '--dump-json', '--quiet', '--no-warnings',
             '--no-playlist',
-            '--format', 'bestaudio[abr<=96]/bestaudio/best',
+            # 2026-12-18: YouTube 對 VISIONOS itag=250(opus) 直連 URL 針對性 403 加劇
+            # （健檢 403 按日 14→524/天）。實測同片 itag=250 5 次掛 2、itag=140(m4a) 5/5 全播
+            # → m4a 優先、opus 降為 fallback。
+            '--format', 'bestaudio[ext=m4a]/bestaudio[abr<=96]/bestaudio/best',
             '--ffmpeg-location', FFMPEG_PATH,
             query,
         ]

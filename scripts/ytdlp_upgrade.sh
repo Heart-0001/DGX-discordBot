@@ -15,7 +15,7 @@ VENV=$DIR/venv/bin
 BAD=$DIR/data/ytdlp_bad_versions.txt
 FFMPEG=/usr/bin/ffmpeg
 # 跟 cogs/music.py 的 _stream_args / FFMPEG_BEFORE_OPTS 一致
-FMT='bestaudio[abr<=96]/bestaudio/best'
+FMT='bestaudio[ext=m4a]/bestaudio[abr<=96]/bestaudio/best'  # 2026-12-18 與 cogs/music.py _stream_args 同步：m4a(itag=140) 優先避 VISIONOS itag=250 403
 BEFORE='-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -thread_queue_size 4096 -probesize 32'
 # 真的有人點過的歌(YouTube Music 網址，bot 主要走這條)
 SONGS=(

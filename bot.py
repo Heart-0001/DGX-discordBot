@@ -26,8 +26,10 @@ intents.voice_states = True
 
 bot = commands.Bot(command_prefix='!', intents=intents)
 EXTENSIONS = ('cogs.music', 'cogs.lyrics', 'cogs.act_live', 'cogs.lol', 'cogs.valo', 'cogs.bigtwo', 'cogs.uno', 'cogs.health',
-              'cogs.stock', 'cogs.fun', 'cogs.gacha', 'cogs.fishing', 'cogs.lottery', 'cogs.minigames',
-              'cogs.mono', 'cogs.fun_web')
+              'cogs.stock', 'cogs.frontier')
+# 活動(錢包/換券/轉蛋/釣魚/樂透/小遊戲/大富翁)2026-11-25 暫停：不載入就不會換券、開獎、發公告。
+# data/ 都留著，要恢復把 FUN_EXTENSIONS 加回 EXTENSIONS，並還原 activity/src/main.js 的 initFun() 和 style.css 最後的 .fun-go
+FUN_EXTENSIONS = ('cogs.fun', 'cogs.gacha', 'cogs.fishing', 'cogs.lottery', 'cogs.minigames', 'cogs.mono', 'cogs.fun_web')
 
 # Activity 只有一個(同一個 App)：記住每個語音頻道最後用 /lyrics 還是 /lol 開的，前端照這個切畫面
 # 存檔：bot 重啟後開著的 Activity 每 3 秒還會來問，不能全部退回歌詞

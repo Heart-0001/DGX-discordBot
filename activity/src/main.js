@@ -3,6 +3,8 @@ import { startLol, stopLol } from './lol.js';
 import { startValo, stopValo } from './valo.js';
 import { login, startLive } from './live.js';
 import { initFun } from './fun.js';
+import { initElection, setElectionLinkOpener } from './election.js';
+import { initFrontier } from './frontier.js';
 
 // 機器人量到的位置 = 已送出的音框。實測(2026-10-08)歌詞要比這個位置早 0.25 秒亮才對得上耳朵，
 // 所以預設提前 0.25 秒；使用者可用右下角 ± 再微調(存在 localStorage)。
@@ -294,13 +296,16 @@ async function main() {
   const params = new URLSearchParams(location.search);
   let guildId = params.get('g') || params.get('guild_id');
   updatePip();
-  initFun();
+  initElection(params.get('mode') === 'election');
+  initFrontier(params.get('mode') === 'frontier', params.has('mock'));
+  // initFun();   // 活動暫停(2026-11-25)：不顯示活動按鈕/面板
   if (params.has('frame_id')) {
     // 在 Discord 裡：完成 SDK 握手，guild 從 SDK 拿
     const cfg = await fetch('api/config').then((r) => r.json());
     const sdk = new DiscordSDK(cfg.client_id);
     await sdk.ready();
     guildId = sdk.guildId || guildId;
+    setElectionLinkOpener((url) => sdk.commands.openExternalLink({ url }).catch(() => {}));
     try {
       await sdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', ({ layout_mode }) => {
         sdkPip = layout_mode === 1;   // 0 = 全畫面, 1 = PiP, 2 = Grid

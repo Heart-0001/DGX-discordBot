@@ -14,6 +14,7 @@
 """
 import asyncio
 import logging
+import mimetypes
 import os
 import re
 import threading
@@ -26,7 +27,7 @@ from urllib.parse import urlparse
 import aiohttp
 import discord
 import requests
-from aiohttp import web
+from aiohttp import web, web_fileresponse
 from discord import app_commands
 from discord.ext import commands
 from ytmusicapi import YTMusic
@@ -36,6 +37,9 @@ from cogs.lyrics_match import (clean_artist, name_variants, parse_lrc, pick_cand
 from cogs.lyrics_sources import SOURCES
 
 log = logging.getLogger(__name__)
+mimetypes.add_type('image/webp', '.webp')
+if hasattr(web_fileresponse, 'CONTENT_TYPES'):
+    web_fileresponse.CONTENT_TYPES.add_type('image/webp', '.webp')
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EOG_KEEP = 180            # 秒：/act 自動模式下，結算畫面保留多久再切回歌詞
@@ -281,7 +285,7 @@ class LyricsCog(commands.Cog):
     @staticmethod
     async def _no_cache(request, response):
         """Cloudflare 預設會把 .js/.css 快取 4 小時，改版後看不到；封面除外(有自己的 max-age)。"""
-        if not request.path.startswith(('/api/thumb', '/api/ytthumb/', '/lol/img/', '/valo/img/', '/api/fun/')):
+        if not request.path.startswith(('/api/thumb', '/api/ytthumb/', '/lol/img/', '/valo/img/', '/api/fun/', '/frontier_art/')):
             response.headers['Cache-Control'] = 'no-cache'
 
     async def _h_index(self, request):

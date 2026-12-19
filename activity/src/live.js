@@ -18,9 +18,31 @@ const MOCK = new URLSearchParams(location.search).has('mock');   // ?mock=1：�
 const funHandlers = { push: null, celebrate: null, auth: null };
 const funPending = new Map();   // id → {resolve, reject, timer}
 let funSeq = 0;
+const frHandlers = { push: null, auth: null, conn: null };
+const frPending = new Map();    // id → {resolve, reject, timer}
+let frSeq = 0;
 export const isMock = MOCK;
 export const getMe = () => (MOCK ? '測試員' : me);
 export function onFun(h) { Object.assign(funHandlers, h); }
+export function onFrontier(h) { Object.assign(frHandlers, h); }
+
+// 送一個荒野槍聲 op，回傳 RoomView；失敗 / 逾時 reject(Error)
+export function sendFrontier(op, args = {}) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('還沒連上伺服器，稍後再試'));
+  const id = ++frSeq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { frPending.delete(id); reject(new Error('伺服器沒有回應，請再試一次')); }, 20000);
+    frPending.set(id, { resolve, reject, timer });
+    ws.send(JSON.stringify({ ...args, type: 'frontier', id, op }));
+  });
+}
+function frReply(m) {
+  const p = frPending.get(m.id);
+  if (!p) return;
+  frPending.delete(m.id);
+  clearTimeout(p.timer);
+  if (m.ok) p.resolve(m.data); else p.reject(new Error(m.error || '操作失敗'));
+}
 
 // 送一個活動 op，回傳 data；失敗 / 逾時 reject(Error)
 export function sendFun(op, args = {}) {
@@ -85,12 +107,18 @@ function connect() {
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const sock = new WebSocket(url);
   ws = sock;
+  sock.onopen = () => {
+    if (ws !== sock) return;
+    if (frHandlers.conn) frHandlers.conn(true);
+  };
   sock.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); }
+    if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); if (frHandlers.auth) frHandlers.auth(); if (frHandlers.conn) frHandlers.conn(true); }
     else if (m.type === 'fun') funReply(m);
     else if (m.type === 'fun-push') { if (funHandlers.push) funHandlers.push(m.what, m.data); }
+    else if (m.type === 'frontier') frReply(m);
+    else if (m.type === 'frontier-push') { if (frHandlers.push) frHandlers.push(m.data); }
     else if (m.type === 'celebrate') { if (funHandlers.celebrate) funHandlers.celebrate(m); }
     else if (m.type === 'queue') { queue = m; renderQueue(); }
     else if (m.type === 'react') floatEmoji(m.emoji, m.name);
@@ -98,7 +126,9 @@ function connect() {
   };
   sock.onclose = () => {
     if (ws !== sock) return;
+    if (frHandlers.conn) frHandlers.conn(false);
     for (const [id, p] of funPending) { clearTimeout(p.timer); p.reject(new Error('連線中斷，請再試一次')); funPending.delete(id); }
+    for (const [id, p] of frPending) { clearTimeout(p.timer); p.reject(new Error('連線中斷，請再試一次')); frPending.delete(id); }
     setTimeout(connect, 2000);
   };
 }

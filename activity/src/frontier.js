@@ -1,0 +1,1299 @@
+// 「荒野槍聲」(frontier) 前端面板（支援基本版 + 邊城擴充 + 事件牌堆 + 插圖框架）。
+// 協定見 tools/FRONTIER_PROTOCOL.md；透過 live.js 的 sendFrontier / onFrontier 收發。
+// ?mode=frontier&mock=1（可加 &exp=1）時改走 frontier_mock.js。
+
+import { sendFrontier, onFrontier } from './live.js';
+import { mockFrontier, setMockFrontierPush } from './frontier_mock.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isRedSuit = (suit) => suit === '♥' || suit === '♦';
+
+// ── 插圖路徑對照表（同源相對路徑，符合 Activity CSP；缺圖自動退回 emoji） ──
+const ART = {
+  logo: 'frontier_art/logo.webp',
+  back: 'frontier_art/back.webp',
+  table_bg: 'frontier_art/table_bg.webp',
+  cards: {
+    // 基本版 22 張
+    bang: 'frontier_art/card_bang.webp',
+    dodge: 'frontier_art/card_dodge.webp',
+    whiskey: 'frontier_art/card_whiskey.webp',
+    campfire: 'frontier_art/card_campfire.webp',
+    stagecoach: 'frontier_art/card_stagecoach.webp',
+    mailbag: 'frontier_art/card_mailbag.webp',
+    market: 'frontier_art/card_market.webp',
+    pilfer: 'frontier_art/card_pilfer.webp',
+    disarm: 'frontier_art/card_disarm.webp',
+    barrage: 'frontier_art/card_barrage.webp',
+    raid: 'frontier_art/card_raid.webp',
+    duel: 'frontier_art/card_duel.webp',
+    cover: 'frontier_art/card_cover.webp',
+    scope: 'frontier_art/card_scope.webp',
+    mustang: 'frontier_art/card_mustang.webp',
+    jail: 'frontier_art/card_jail.webp',
+    keg: 'frontier_art/card_keg.webp',
+    repeater: 'frontier_art/card_repeater.webp',
+    revolver: 'frontier_art/card_revolver.webp',
+    shotgun: 'frontier_art/card_shotgun.webp',
+    carbine: 'frontier_art/card_carbine.webp',
+    rifle: 'frontier_art/card_rifle.webp',
+    // 邊城擴充 16 種新牌
+    punch: 'frontier_art/card_punch.webp',
+    sidestep: 'frontier_art/card_sidestep.webp',
+    snipe: 'frontier_art/card_snipe.webp',
+    moonshine: 'frontier_art/card_moonshine.webp',
+    heist: 'frontier_art/card_heist.webp',
+    brawl: 'frontier_art/card_brawl.webp',
+    spare_mag: 'frontier_art/card_spare_mag.webp',
+    boot_knife: 'frontier_art/card_boot_knife.webp',
+    iron_plate: 'frontier_art/card_iron_plate.webp',
+    canteen: 'frontier_art/card_canteen.webp',
+    pigeon: 'frontier_art/card_pigeon.webp',
+    horseshoe: 'frontier_art/card_horseshoe.webp',
+    lasso: 'frontier_art/card_lasso.webp',
+    smoke_bomb: 'frontier_art/card_smoke_bomb.webp',
+    cellar: 'frontier_art/card_cellar.webp',
+    bipod: 'frontier_art/card_bipod.webp',
+  },
+  chars: {
+    // 基本版 16 名角色
+    grant: 'frontier_art/char_grant.webp',
+    lena: 'frontier_art/char_lena.webp',
+    duke: 'frontier_art/char_duke.webp',
+    martha: 'frontier_art/char_martha.webp',
+    joe: 'frontier_art/char_joe.webp',
+    daisy: 'frontier_art/char_daisy.webp',
+    bruno: 'frontier_art/char_bruno.webp',
+    ann: 'frontier_art/char_ann.webp',
+    vera: 'frontier_art/char_vera.webp',
+    howard: 'frontier_art/char_howard.webp',
+    monte: 'frontier_art/char_monte.webp',
+    elise: 'frontier_art/char_elise.webp',
+    taka: 'frontier_art/char_taka.webp',
+    lulu: 'frontier_art/char_lulu.webp',
+    rex: 'frontier_art/char_rex.webp',
+    owen: 'frontier_art/char_owen.webp',
+    // 邊城擴充 8 名新角色
+    carlos: 'frontier_art/char_carlos.webp',
+    grace: 'frontier_art/char_grace.webp',
+    oba: 'frontier_art/char_oba.webp',
+    nora: 'frontier_art/char_nora.webp',
+    fitz: 'frontier_art/char_fitz.webp',
+    hank: 'frontier_art/char_hank.webp',
+    mira: 'frontier_art/char_mira.webp',
+    todd: 'frontier_art/char_todd.webp',
+  },
+  roles: {
+    sheriff: 'frontier_art/role_sheriff.webp',
+    deputy: 'frontier_art/role_deputy.webp',
+    outlaw: 'frontier_art/role_outlaw.webp',
+    renegade: 'frontier_art/role_renegade.webp',
+  },
+  events: {
+    sandstorm: 'frontier_art/event_sandstorm.webp',
+    gold_rush: 'frontier_art/event_gold_rush.webp',
+    drought: 'frontier_art/event_drought.webp',
+    curfew: 'frontier_art/event_curfew.webp',
+    fiesta: 'frontier_art/event_fiesta.webp',
+    truce: 'frontier_art/event_truce.webp',
+    railroad: 'frontier_art/event_railroad.webp',
+    carnival: 'frontier_art/event_carnival.webp',
+    bounty: 'frontier_art/event_bounty.webp',
+    night_raid: 'frontier_art/event_night_raid.webp',
+    supply_wagon: 'frontier_art/event_supply_wagon.webp',
+    fog: 'frontier_art/event_fog.webp',
+    headwind: 'frontier_art/event_headwind.webp',
+    ammo_shortage: 'frontier_art/event_ammo_shortage.webp',
+    heatwave: 'frontier_art/event_heatwave.webp',
+    calm_day: 'frontier_art/event_calm_day.webp',
+    last_dusk: 'frontier_art/event_last_dusk.webp',
+  },
+};
+
+// 已確認失敗的圖檔網址快取（避免重繪時閃爍破圖）
+const badArt = new Set();
+
+const ROLE_EMOJI_MAP = { sheriff: '⭐', deputy: '🛡️', outlaw: '💀', renegade: '🎭' };
+
+function artHtml(src, fallbackEmoji = '', cls = '') {
+  const hasFb = fallbackEmoji !== '' && fallbackEmoji != null;
+  const fb = hasFb ? `<span class="fr-art-fb">${esc(fallbackEmoji)}</span>` : '';
+  if (!src || badArt.has(src)) {
+    return hasFb ? `<span class="fr-art-box ${cls} fr-art-missing">${fb}</span>` : '';
+  }
+  return `<span class="fr-art-box ${cls}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-art-src="${esc(src)}">${fb}</span>`;
+}
+
+let panel = null;
+let fab = null;
+let state = null;
+let mockMode = false;
+let busy = false;
+let selectedCardId = null;     // 準備打出的手牌 id
+let selectedGreenId = null;    // 準備主動發動的綠色裝備 id
+let abilityMode = null;        // null | 'cycle_one' | 'peek_role'
+let zoneModal = null;          // {card, target, isLasso}
+let costModal = null;          // {card, target, baseAction} 💰 牌選成本手牌彈窗
+let joePickState = null;       // {keepId, rest}
+let miraPickState = null;      // {top: [], bottom: []}
+let owenPickState = null;      // {cardId}
+let lastEventSeq = 0;
+let eventFlash = false;
+let showRules = false;
+let errText = '';
+let errTimer = null;
+let tickTimer = null;
+let lastRenderMode = 'none';
+let wsDisconnected = false;
+let pendingLock = null;        // {seq, key}
+let submittedSeq = null;
+const submittedKeys = new Set();
+
+function actKey(action = {}) {
+  const name = action.action || '';
+  if (['end_play', 'dodge', 'take_hit', 'give_up', 'discard_bang', 'choose_char'].includes(name)) return name;
+  if (['play_card', 'use_green', 'whiskey', 'discard'].includes(name)) return `${name}:${action.card_id ?? ''}`;
+  return JSON.stringify(action);
+}
+
+function isMustRespondPending() {
+  return !!(state?.game?.pending?.for_me && state.game.pending.kind !== 'play');
+}
+
+function updateConnBadge() {
+  const el = $('fr-conn');
+  if (!el) return;
+  el.hidden = mockMode || !wsDisconnected;
+}
+
+function setActLocked(locked) {
+  if (panel) panel.classList.toggle('fr-act-locked', !!locked);
+}
+
+function callApi(op, args = {}) {
+  return mockMode ? mockFrontier(op, args) : sendFrontier(op, args);
+}
+
+function showErr(msg) {
+  errText = msg || '';
+  const el = $('fr-err');
+  if (el) { el.textContent = errText; el.hidden = !errText; }
+  clearTimeout(errTimer);
+  if (errText) errTimer = setTimeout(() => { errText = ''; if ($('fr-err')) $('fr-err').hidden = true; }, 3500);
+}
+
+async function run(op, args = {}) {
+  let lockSeq = null;
+  let lockKey = null;
+  if (op === 'act') {
+    lockSeq = state?.game?.step_seq ?? null;
+    lockKey = actKey(args?.action || {});
+    if (pendingLock && pendingLock.seq === lockSeq) return;
+    if (lockSeq !== null && submittedSeq === lockSeq && submittedKeys.has(lockKey)) return;
+    pendingLock = { seq: lockSeq, key: lockKey };
+    if (lockSeq !== null) {
+      if (submittedSeq !== lockSeq) {
+        submittedKeys.clear();
+        submittedSeq = lockSeq;
+      }
+      submittedKeys.add(lockKey);
+    }
+    setActLocked(true);
+  } else if (busy) {
+    return;
+  }
+  busy = true;
+  try {
+    const view = await callApi(op, args);
+    applyState(view);
+    if (op === 'act' && args?.action?.action === 'use_green' && pendingLock?.seq === lockSeq) {
+      pendingLock = null;
+      setActLocked(false);
+    }
+  } catch (e) {
+    if (op === 'act') {
+      pendingLock = null;
+      if (lockKey !== null && submittedSeq === lockSeq) submittedKeys.delete(lockKey);
+      setActLocked(false);
+    }
+    showErr(e?.message || '操作失敗');
+  } finally {
+    busy = false;
+  }
+}
+
+function applyState(next) {
+  if (!next) return;
+  state = next;
+  const g = state.game;
+  const nextSeq = g?.step_seq ?? null;
+  if (nextSeq !== submittedSeq || state.status !== 'playing' || !g?.pending?.for_me) {
+    pendingLock = null;
+    submittedSeq = nextSeq;
+    submittedKeys.clear();
+    setActLocked(false);
+  }
+  if (!g || g.pending?.kind !== 'play' || !g.pending.for_me) {
+    selectedCardId = null;
+    selectedGreenId = null;
+    abilityMode = null;
+    zoneModal = null;
+    costModal = null;
+  } else {
+    if (selectedCardId && !g.my_hand.some((c) => c.id === selectedCardId)) {
+      selectedCardId = null;
+      zoneModal = null;
+      costModal = null;
+    }
+    const me = g.players.find((p) => p.is_me);
+    if (selectedGreenId && (!me || !me.equips.some((e) => e.id === selectedGreenId))) {
+      selectedGreenId = null;
+    }
+  }
+  if (g?.pending?.kind !== 'joe_pick') joePickState = null;
+  if (g?.pending?.kind !== 'owen_give') owenPickState = null;
+  if (g?.pending?.kind !== 'mira_scry') miraPickState = null;
+  if (g && g.event_flip_seq && g.event_flip_seq !== lastEventSeq) {
+    lastEventSeq = g.event_flip_seq;
+    eventFlash = true;
+    setTimeout(() => { eventFlash = false; const ev = document.querySelector('.fr-event-bar'); if (ev) ev.classList.remove('fr-ev-flash'); }, 1800);
+  }
+  updateFabBadge();
+  if (panel && !panel.hidden) render();
+}
+
+function updateFabBadge() {
+  if (!fab) return;
+  const myTurn = !!state?.game?.pending?.for_me;
+  fab.classList.toggle('fr-fab-ping', myTurn);
+}
+
+function build() {
+  if (panel) return;
+  fab = document.createElement('button');
+  fab.id = 'fr-fab';
+  fab.className = 'fr-fab';
+  fab.title = '荒野槍聲（西部身分卡牌桌遊）';
+  fab.innerHTML = '🤠 桌遊';
+  document.body.appendChild(fab);
+
+  panel = document.createElement('section');
+  panel.id = 'fr-panel';
+  panel.className = 'fr-panel';
+  panel.hidden = true;
+  panel.innerHTML = `
+    <div class="fr-bg-layer" aria-hidden="true">${artHtml(ART.table_bg, '', 'fr-bg-img')}</div>
+    <header class="fr-head">
+      <div class="fr-title"><b>🤠 荒野槍聲</b><span id="fr-sub" class="fr-sub"></span></div>
+      <div class="fr-head-r">
+        <span id="fr-conn" class="fr-conn" role="status" aria-live="polite" hidden>⚠️ 連線中斷，重新連線中…</span>
+        <span id="fr-timer" class="fr-timer" hidden></span>
+        <label id="fr-auto-wrap" class="fr-auto" hidden title="開啟後，被開火或掃射時手上有「閃身」會自動打出">
+          <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
+        </label>
+        <button id="fr-rules-btn" class="fr-hbtn" title="規則速查" aria-label="規則速查">？</button>
+        <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
+      </div>
+    </header>
+    <div id="fr-err" class="fr-err" hidden></div>
+    <div id="fr-body" class="fr-body"></div>
+    <div id="fr-overlay" class="fr-overlay" hidden></div>
+  `;
+  document.body.appendChild(panel);
+
+  // CSP 相容：不用 inline onerror，以 capture 監聽圖片載入失敗自動退回 emoji
+  panel.addEventListener('error', (ev) => {
+    const img = ev.target;
+    if (!img || img.tagName !== 'IMG') return;
+    const src = img.dataset.artSrc;
+    if (src) badArt.add(src);
+    const box = img.closest('.fr-art-box');
+    if (box) box.classList.add('fr-art-missing');
+  }, true);
+
+  fab.onclick = () => (panel.hidden ? open() : close());
+  $('fr-close').onclick = close;
+  $('fr-rules-btn').onclick = () => { showRules = !showRules; renderOverlay(); };
+  $('fr-auto-cb').onchange = (e) => { run('auto_dodge', { enabled: !!e.target.checked }); };
+  panel.addEventListener('click', onPanelClick);
+  panel.addEventListener('change', onPanelChange);
+  document.addEventListener('keydown', onKeyDown);
+  updateConnBadge();
+}
+
+function open() {
+  panel.hidden = false;
+  document.documentElement.classList.add('fr-open');
+  run('state');
+  startTick();
+  render();
+}
+
+function close() {
+  panel.hidden = true;
+  document.documentElement.classList.remove('fr-open');
+  stopTick();
+}
+
+function startTick() {
+  stopTick();
+  tickTimer = setInterval(updateTimer, 250);
+  updateTimer();
+}
+function stopTick() {
+  if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+}
+function updateTimer() {
+  const topEl = $('fr-timer');
+  const modalEl = $('fr-modal-timer');
+  const dl = state?.deadline;
+  if (!dl || state?.status !== 'playing') {
+    if (topEl) topEl.hidden = true;
+    if (modalEl) modalEl.hidden = true;
+    return;
+  }
+  const raw = dl - Date.now() / 1000;
+  const waiting = raw <= 0;
+  const left = Math.max(0, Math.ceil(raw));
+  const text = waiting ? '⏳ 等待中…' : `⏱ ${left}s`;
+  const urgent = waiting || left <= 6;
+  for (const el of [topEl, modalEl]) {
+    if (!el) continue;
+    el.hidden = false;
+    el.textContent = text;
+    el.classList.toggle('fr-urgent', urgent);
+    el.classList.toggle('fr-waiting', waiting);
+  }
+}
+
+// ── 卡片、角色、身分渲染（插圖優先，失敗自動退回 emoji） ──
+function cardHtml(c, { playable = true, selected = false, mini = false, interactive = !mini, attrs = '' } = {}) {
+  const red = isRedSuit(c.suit) ? ' fr-red' : '';
+  const colorCls = c.color === 'blue' ? ' fr-c-blue' : c.color === 'green' ? ' fr-c-green' : ' fr-c-brown';
+  const cls = `fr-card${colorCls}${mini ? ' fr-mini' : ''}${playable ? '' : ' fr-dim'}${selected ? ' fr-sel' : ''}`;
+  const rng = c.range ? `<span class="fr-c-rng">射程${c.range}</span>` : '';
+  const cost = c.cost_discard ? `<span class="fr-c-cost" title="需額外棄 ${c.cost_discard} 張手牌">💰${c.cost_discard}</span>` : '';
+  const artSrc = ART.cards[c.key] || '';
+  const a11y = interactive
+    ? ` role="button" tabindex="0" aria-pressed="${selected ? 'true' : 'false'}"${playable ? '' : ' aria-disabled="true"'} aria-label="${esc(`${c.name}（${c.suit}${c.rank}）：${c.desc}${playable ? '' : '（目前無法打出）'}`)}"`
+    : '';
+  return `<div class="${cls}"${a11y} ${attrs} title="${esc(c.name)}：${esc(c.desc)}">
+    <div class="fr-c-top"><span class="fr-c-suit${red}">${esc(c.suit)}${esc(c.rank)}</span>${cost || rng}</div>
+    <div class="fr-c-art">${artHtml(artSrc, c.emoji || '🃏', 'fr-art-card')}</div>
+    <div class="fr-c-name">${esc(c.name)}</div>
+    ${mini ? '' : `<div class="fr-c-desc">${esc(c.desc)}</div>`}
+  </div>`;
+}
+
+function roleBadgeHtml(role, roleName, roleEmoji, { peeked = false, prefix = '' } = {}) {
+  if (!role) return '<span class="fr-role fr-r-hide">？ 未知</span>';
+  const ic = artHtml(ART.roles[role] || '', roleEmoji || ROLE_EMOJI_MAP[role] || '⭐', 'fr-role-ic');
+  const pk = peeked ? ' <em>(偷看)</em>' : '';
+  return `<span class="fr-role fr-r-${esc(role)}">${ic}<span>${esc(prefix)}${esc(roleName)}${pk}</span></span>`;
+}
+
+function equipChipHtml(eq, { clickable = false, usable = false, selected = false } = {}) {
+  const isGreen = eq.color === 'green';
+  const cooling = isGreen && eq.ready === false;
+  const disabledBlue = eq.color === 'blue' && eq.ready === false;
+  const cls = `fr-eq${eq.key === 'jail' ? ' fr-eq-jail' : eq.key === 'keg' ? ' fr-eq-keg' : eq.subtype === 'weapon' ? ' fr-eq-wpn' : isGreen ? ' fr-eq-green' : ''}${cooling ? ' fr-eq-cool' : ''}${disabledBlue ? ' fr-eq-off' : ''}${usable ? ' fr-eq-usable' : ''}${selected ? ' fr-eq-sel' : ''}`;
+  const stateTag = isGreen ? (cooling ? ' ⏳' : ' ✨') : (disabledBlue ? ' (失效)' : '');
+  const ic = artHtml(ART.cards[eq.key] || '', eq.emoji || '🃏', 'fr-eq-ic');
+  const title = `${eq.name}${isGreen ? (cooling ? '（下回合起可用）' : '（可使用，點擊發動）') : (disabledBlue ? '（夜襲失效中）' : '')}：${eq.desc}`;
+  const attrs = clickable ? ` data-green-id="${eq.id}" role="button" tabindex="0" aria-pressed="${selected ? 'true' : 'false'}" aria-label="${esc(title)}"` : '';
+  return `<span class="${cls}"${attrs} title="${esc(title)}">${ic}<span>${esc(eq.name)}${eq.range ? `(${eq.range})` : ''}${stateTag}</span></span>`;
+}
+
+function hpDots(hp, maxHp) {
+  const cap = Math.max(maxHp || 0, hp || 0);
+  let s = '';
+  for (let i = 0; i < cap; i++) {
+    s += `<i class="fr-hp ${i < hp ? 'fr-hp-on' : 'fr-hp-off'}"></i>`;
+  }
+  return s;
+}
+
+// ── 渲染主入口 ──
+function render() {
+  const body = $('fr-body');
+  const sub = $('fr-sub');
+  const autoWrap = $('fr-auto-wrap');
+  if (!body) return;
+
+  if (!state) {
+    sub.textContent = '連線中…';
+    lastRenderMode = 'none';
+    body.innerHTML = '<div class="fr-center"><p class="fr-muted">正在載入荒野槍聲…</p></div>';
+    return;
+  }
+
+  const g = state.game;
+  autoWrap.hidden = !(g && state.status === 'playing' && g.players.some((p) => p.is_me));
+  if (g) $('fr-auto-cb').checked = !!g.auto_dodge;
+
+  const nextMode = (state.status === 'none' || state.status === 'lobby') ? 'lobby'
+    : (state.status === 'gameover' && g) ? 'gameover'
+    : g ? 'table' : 'none';
+  const sameMode = nextMode === lastRenderMode;
+  const saved = sameMode ? {
+    bodyTop: body.scrollTop,
+    tableTop: body.querySelector('.fr-table-scroll')?.scrollTop ?? 0,
+    handLeft: body.querySelector('.fr-hand')?.scrollLeft ?? 0,
+    logAtNewest: (() => {
+      const ul = body.querySelector('.fr-logs ul');
+      return !ul || ul.scrollTop <= 4;
+    })(),
+    logTop: body.querySelector('.fr-logs ul')?.scrollTop ?? 0,
+  } : null;
+
+  if (nextMode === 'lobby') {
+    sub.textContent = state.status === 'lobby' ? `大廳 ${state.members.length}/${state.max_players} 人` : '尚未開房';
+    renderLobby(body);
+  } else if (nextMode === 'gameover') {
+    sub.textContent = `結算・${g.winner_name || ''}勝`;
+    renderGameOver(body, g);
+  } else if (nextMode === 'table') {
+    const ptext = g.phase === 'choose_char' ? '選擇角色中' : `第 ${g.round} 輪・存活 ${g.alive_count} 人`;
+    sub.textContent = ptext;
+    renderTable(body, g);
+  }
+  lastRenderMode = nextMode;
+
+  if (saved) {
+    body.scrollTop = saved.bodyTop;
+    const tblScroll = body.querySelector('.fr-table-scroll');
+    if (tblScroll) tblScroll.scrollTop = saved.tableTop;
+    const handEl = body.querySelector('.fr-hand');
+    if (handEl) handEl.scrollLeft = saved.handLeft;
+    const logEl = body.querySelector('.fr-logs ul');
+    if (logEl) logEl.scrollTop = saved.logAtNewest ? 0 : saved.logTop;
+  }
+
+  renderOverlay();
+  updateTimer();
+  updateConnBadge();
+}
+
+function renderLobby(body) {
+  const loggedIn = state.logged_in || mockMode;
+  const members = state.members || [];
+  const opts = state.options || { exp_frontier: false, exp_events: false };
+  const need = Math.max(0, state.min_players - members.length);
+  const memberRows = members.length
+    ? members.map((m, i) => `<div class="fr-lrow">
+        <span class="fr-seat-no">#${i + 1}</span>
+        <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}</span>
+        ${m.uid === state.host ? '<span class="fr-badge fr-b-gold">房主</span>' : ''}
+      </div>`).join('')
+    : '<div class="fr-muted fr-empty">目前還沒有房間，按下方按鈕開一桌吧！</div>';
+
+  const canEditOpts = state.status === 'lobby' && (state.is_host || mockMode);
+  const optBox = state.status === 'lobby' ? `<div class="fr-opts">
+    <div class="fr-opts-h"><b>遊戲模組</b>${canEditOpts ? '<small>房主可切換</small>' : '<small>由房主決定</small>'}</div>
+    <label class="fr-opt-row">
+      <input type="checkbox" data-opt="exp_frontier"${opts.exp_frontier ? ' checked' : ''}${canEditOpts ? '' : ' disabled'}>
+      <span><b>🌵 邊城擴充</b><small>新增 25 張牌（綠色裝備／💰 成本牌）、8 名角色、支援 3／8 人局</small></span>
+    </label>
+    <label class="fr-opt-row">
+      <input type="checkbox" data-opt="exp_events"${opts.exp_events ? ' checked' : ''}${canEditOpts ? '' : ' disabled'}>
+      <span><b>📜 事件牌堆</b><small>第 2 輪起每輪翻開一張全場事件（最後固定為「最後的黃昏」）</small></span>
+    </label>
+  </div>` : '';
+
+  let actions = '';
+  if (!loggedIn) {
+    actions = '<p class="fr-warn">請先完成 Discord 授權登入才能建立或加入牌桌（重開 Activity 時按「授權」）。</p>';
+  } else if (state.status === 'none') {
+    actions = '<button class="fr-btn fr-primary" data-op="create">🤠 建立牌桌</button>';
+  } else {
+    const joinLeave = state.joined
+      ? '<button class="fr-btn" data-op="leave">離開</button>'
+      : '<button class="fr-btn fr-primary" data-op="join">加入牌桌</button>';
+    const startBtn = state.is_host
+      ? `<button class="fr-btn fr-gold" data-op="start"${state.can_start ? '' : ' disabled'}>開始遊戲（${members.length}/${state.min_players}–${state.max_players}）</button>`
+      : '';
+    actions = `${joinLeave}${startBtn}`;
+  }
+
+  body.innerHTML = `<div class="fr-lobby">
+    <div class="fr-hero">
+      <div class="fr-hero-logo">${artHtml(ART.logo, '🤠', 'fr-logo-art')}</div>
+      <h2>荒野槍聲</h2>
+      <p class="fr-muted">${opts.exp_frontier ? '3–8' : '4–7'} 人西部身分卡牌對決｜隱藏身分 × 座位距離 × 裝備與反擊</p>
+      ${mockMode ? '<span class="fr-badge fr-b-info">Mock 試玩模式（本地假資料）</span>' : ''}
+    </div>
+    <div class="fr-cardbox">
+      <div class="fr-cb-h"><b>目前玩家（${members.length}/${state.max_players}）</b>${need && state.status === 'lobby' ? `<small>還差 ${need} 人</small>` : ''}</div>
+      <div class="fr-llist">${memberRows}</div>
+      ${optBox}
+      <div class="fr-actions">${actions}</div>
+    </div>
+  </div>`;
+}
+
+function arrangeOthers(players, myUid) {
+  const meIdx = players.findIndex((p) => p.uid === myUid || p.is_me);
+  if (meIdx < 0) return players;
+  const others = [];
+  for (let i = 1; i < players.length; i++) {
+    others.push(players[(meIdx + i) % players.length]);
+  }
+  return others;
+}
+
+function getValidTargets(g) {
+  if (g.pending?.kind !== 'play' || !g.pending.for_me) return new Set();
+  if (abilityMode === 'peek_role') return new Set(g.pending.ability_targets || []);
+  if (selectedGreenId) {
+    const gi = g.pending.ready_greens?.[String(selectedGreenId)];
+    return gi?.usable ? new Set(gi.targets || []) : new Set();
+  }
+  if (!selectedCardId) return new Set();
+  const info = g.pending.playable?.[String(selectedCardId)];
+  if (!info || !info.playable) return new Set();
+  return new Set(info.targets || []);
+}
+
+function playerSeatHtml(p, { isTarget = false, isThreeTarget = false } = {}) {
+  const roleTag = roleBadgeHtml(p.role, p.role_name, p.role_emoji, { peeked: p.peeked });
+  const charAv = p.char ? artHtml(ART.chars[p.char.key] || '', p.char.emoji, 'fr-char-av') : artHtml('', '？', 'fr-char-av');
+  const charName = p.char ? esc(p.char.full_name) : '選角中…';
+  const charTitle = p.char ? ` title="${esc(p.char.desc)}"` : '';
+  const equips = (p.equips || []).map((eq) => equipChipHtml(eq)).join('');
+  const smokeTag = p.smoke_active ? '<span class="fr-smoke-tag" title="煙霧彈：距離 +2">💨+2</span>' : '';
+  const threeTag = isThreeTarget ? '<span class="fr-tgt-badge">🎯你的目標</span>' : '';
+  const cls = `fr-seat${p.is_turn ? ' fr-turn' : ''}${p.alive ? '' : ' fr-dead'}${isTarget ? ' fr-target' : ''}`;
+  const distTag = p.alive && p.distance != null ? `<span class="fr-dist" title="與你的距離">距離 ${p.distance}</span>` : '';
+  const deadTag = p.alive ? '' : '<span class="fr-dead-tag">陣亡</span>';
+  const targetA11y = isTarget ? ` role="button" tabindex="0" aria-label="${esc(`指定目標 ${p.name}`)}"` : '';
+  return `<div class="${cls}" data-target-uid="${esc(p.uid)}"${targetA11y}>
+    <div class="fr-shead">
+      ${charAv}
+      <div class="fr-shead-txt">
+        <div class="fr-sh"><b>${esc(p.name)}</b>${roleTag}${deadTag}</div>
+        <div class="fr-pchar${p.char ? '' : ' fr-muted'}"${charTitle}><span>${charName}</span></div>
+      </div>
+    </div>
+    <div class="fr-smeta">
+      <span class="fr-hps">${hpDots(p.hp, p.max_hp)}</span>
+      <span class="fr-hcnt">🃏 ${p.hand_count}</span>
+      ${distTag}${smokeTag}${threeTag}
+      <span class="fr-rng" title="攻擊射程">🎯${p.range || 0}</span>
+    </div>
+    ${equips ? `<div class="fr-eqs">${equips}</div>` : ''}
+    ${isTarget ? '<div class="fr-tgt-hint">點擊指定</div>' : ''}
+  </div>`;
+}
+
+function renderTable(body, g) {
+  const me = g.players.find((p) => p.is_me);
+  const others = arrangeOthers(g.players, state.my_uid);
+  const targets = getValidTargets(g);
+  const isMyPlay = g.pending?.kind === 'play' && g.pending.for_me;
+  const playableMap = isMyPlay ? (g.pending.playable || {}) : {};
+  const greenMap = isMyPlay ? (g.pending.ready_greens || {}) : {};
+  const selCard = selectedCardId ? g.my_hand.find((c) => c.id === selectedCardId) : null;
+  const selInfo = selCard ? playableMap[String(selCard.id)] : null;
+  const selGreen = selectedGreenId && me ? me.equips.find((e) => e.id === selectedGreenId) : null;
+
+  // 目前事件卡條
+  let eventBar = '';
+  if (g.options?.exp_events) {
+    if (g.active_event) {
+      const ev = g.active_event;
+      const evArt = artHtml(ART.events[ev.key] || '', ev.emoji, 'fr-ev-ic');
+      eventBar = `<div class="fr-event-bar${eventFlash ? ' fr-ev-flash' : ''}${ev.key === 'last_dusk' ? ' fr-ev-dusk' : ''}">
+        ${evArt}
+        <div class="fr-ev-txt"><b>目前事件：${esc(ev.name)}</b><span>${esc(ev.desc)}</span></div>
+        <small class="fr-ev-left">剩 ${g.event_deck_count} 張</small>
+      </div>`;
+    } else {
+      eventBar = `<div class="fr-event-bar fr-ev-idle"><div class="fr-ev-txt"><b>事件牌堆</b><span>第 2 輪起每輪翻開 1 張事件</span></div><small class="fr-ev-left">剩 ${g.event_deck_count} 張</small></div>`;
+    }
+  }
+
+  // 狀態提示條
+  let statusBar = '';
+  if (isMyPlay) {
+    if (abilityMode === 'cycle_one') {
+      statusBar = `<div class="fr-bar fr-bar-me">🎲 莉娜能力：請點選 1 張手牌棄掉並抽 1 張 <button class="fr-mini-btn" data-ui="cancel-sel">取消</button></div>`;
+    } else if (abilityMode === 'peek_role') {
+      statusBar = `<div class="fr-bar fr-bar-me">🕵️ 諾拉能力：請點選上方高亮的玩家暗中查驗身分 <button class="fr-mini-btn" data-ui="cancel-sel">取消</button></div>`;
+    } else if (selGreen) {
+      statusBar = `<div class="fr-bar fr-bar-me">發動【${esc(selGreen.name)}】→ 請點選上方高亮的目標玩家 <button class="fr-mini-btn" data-ui="cancel-sel">取消</button></div>`;
+    } else if (selCard && selInfo && ['player', 'player_zone', 'any_alive'].includes(selInfo.target_mode)) {
+      statusBar = `<div class="fr-bar fr-bar-me">已選【${esc(selCard.name)}】→ 請點選上方高亮的目標玩家 <button class="fr-mini-btn" data-ui="cancel-sel">取消</button></div>`;
+    } else {
+      const lim = g.pending.hand_limit ?? (me?.hp || 0);
+      const q = g.pending.bang_quota ?? 1;
+      const bText = g.pending.bang_unlimited ? '開火不限' : `開火 ${g.pending.bang_used}/${q}`;
+      const pText = g.pending.max_plays_turn != null ? `・出牌 ${g.pending.cards_played_turn ?? 0}/${g.pending.max_plays_turn}` : '';
+      statusBar = `<div class="fr-bar fr-bar-me"><b>輪到你出牌！</b><span>${bText}${pText}・手牌上限 ${lim}</span></div>`;
+    }
+  } else if (g.pending) {
+    const nm = g.pending.name || '';
+    const myLabelMap = {
+      choose_char: '請選擇你的角色！',
+      play: '輪到你出牌！',
+      respond_dodge: `遭到「${g.pending.label || '開火'}」攻擊（還需 ${g.pending.dodges_left || 1} 張閃身）！`,
+      respond_raid: '馬賊突襲！請決定是否棄掉「開火」！',
+      respond_duel: '輪到你在對決中棄掉「開火」！',
+      dying: '瀕死！請決定是否打出「威士忌／水壺」自救！',
+      daisy_counter: '牧場女反擊！請決定是否開火反擊！',
+      market_pick: '輪到你在市集挑牌！',
+      brawl_pick: '大亂鬥！請指定對方要棄手牌或裝備！',
+      discard: `請棄掉超過上限的手牌（還需 ${g.pending.need ?? 0} 張）！`,
+      judge_reroll: '說書人判定翻出黑桃，請決定是否重判！',
+      judge_horseshoe: '你要發動「幸運馬蹄鐵」嗎？',
+      horseshoe_pick: '請從 2 張判定牌中選 1 張當結果！',
+      mira_scry: '吉普賽人預視！請安排這 2 張牌放頂或放底！',
+      joe_choice: '鐵路工抽牌！請選擇一般抽 2 張或看頂 3 拿 1！',
+      joe_pick: '輪到你從牌堆頂挑選並排序！',
+      owen_give: '輪到你挑選 1 張牌交給其他玩家！',
+    };
+    const otherLabelMap = {
+      choose_char: '等待大家選擇角色…',
+      play: `輪到 ${nm} 出牌`,
+      respond_dodge: `等待 ${nm} 閃身`,
+      respond_raid: `等待 ${nm} 回應馬賊突襲`,
+      respond_duel: `等待 ${nm} 對決出牌`,
+      dying: `等待 ${nm} 瀕死自救`,
+      daisy_counter: `等待 ${nm} 是否反擊`,
+      market_pick: `等待 ${nm} 在市集挑牌`,
+      brawl_pick: `等待 ${nm} 結算大亂鬥`,
+      discard: `等待 ${nm} 棄牌`,
+      judge_reroll: `等待 ${nm} 是否重判`,
+      judge_horseshoe: `等待 ${nm} 是否使用馬蹄鐵`,
+      horseshoe_pick: `等待 ${nm} 選擇判定牌`,
+      mira_scry: `等待 ${nm} 預視牌堆`,
+      joe_choice: `等待 ${nm} 決定抽牌方式`,
+      joe_pick: `等待 ${nm} 查看牌堆頂`,
+      owen_give: `等待 ${nm} 交付手牌`,
+    };
+    const isMine = !!g.pending.for_me;
+    const text = isMine
+      ? (myLabelMap[g.pending.kind] || '輪到你操作！')
+      : (otherLabelMap[g.pending.kind] || '等待中…');
+    statusBar = `<div class="fr-bar${isMine ? ' fr-bar-me' : ''}">${isMine ? `<b>${esc(text)}</b>` : esc(text)}</div>`;
+  }
+
+  const discardHtml = g.discard_top
+    ? cardHtml(g.discard_top, { mini: true, playable: true })
+    : '<div class="fr-pile-empty">棄牌堆空</div>';
+
+  const logsHtml = (g.logs || []).slice(-12).reverse().map((l) => `<li>${esc(l)}</li>`).join('');
+
+  const handHtml = (g.my_hand || []).map((c) => {
+    const can = abilityMode === 'cycle_one' ? true : (isMyPlay && !abilityMode && !!playableMap[String(c.id)]?.playable);
+    const sel = selectedCardId === c.id;
+    return cardHtml(c, { playable: can, selected: sel, attrs: `data-card-id="${c.id}"` });
+  }).join('');
+
+  const myRoleInfo = g.my_role
+    ? roleBadgeHtml(g.my_role, g.my_role_name, null, { prefix: '你的身分：' })
+    : '';
+  const threeHint = g.is_three_player && g.my_target_name
+    ? `<span class="fr-tgt-badge">🎯 目標：${esc(g.my_target_name)}</span>`
+    : '';
+
+  let abilityBtn = '';
+  if (isMyPlay && g.pending.can_ability) {
+    if (g.pending.ability_kind === 'cycle_one') {
+      abilityBtn = `<button class="fr-btn fr-sm${abilityMode === 'cycle_one' ? ' fr-primary' : ''}" data-ui="toggle-ability" data-ab="cycle_one">🎲 棄1抽1</button>`;
+    } else if (g.pending.ability_kind === 'peek_role') {
+      abilityBtn = `<button class="fr-btn fr-sm${abilityMode === 'peek_role' ? ' fr-primary' : ''}" data-ui="toggle-ability" data-ab="peek_role">🕵️ 偷看身分</button>`;
+    }
+  }
+  const playBtns = isMyPlay
+    ? `<div class="fr-play-btns">${abilityBtn}<button class="fr-btn fr-sm fr-gold" data-act='{"action":"end_play"}'>結束出牌</button></div>`
+    : '';
+
+  const instantGreenSet = new Set(g.my_instant_greens || []);
+  const myEquipsHtml = (me?.equips || []).map((eq) => {
+    const isGreen = eq.color === 'green';
+    const usable = isGreen && ((isMyPlay && !!greenMap[String(eq.id)]?.usable) || (!isMyPlay && instantGreenSet.has(eq.id)));
+    return equipChipHtml(eq, { clickable: usable, usable, selected: selectedGreenId === eq.id });
+  }).join('');
+
+  const meCharAv = me?.char ? artHtml(ART.chars[me.char.key] || '', me.char.emoji, 'fr-char-av') : '';
+  const selfRow = me ? `<div class="fr-me-zone">
+    <div class="fr-me-info">
+      <div class="fr-me-top">
+        <b>${esc(me.name)}</b>${myRoleInfo}${threeHint}
+        ${me.char ? `<span class="fr-pchar" title="${esc(me.char.desc)}">${meCharAv}<span>${esc(me.char.full_name)}</span></span>` : ''}
+      </div>
+      <div class="fr-me-stats">
+        <span class="fr-hps">${hpDots(me.hp, me.max_hp)}</span>
+        <span class="fr-rng">🎯射程 ${me.range}</span>
+        ${me.smoke_active ? '<span class="fr-smoke-tag">💨煙霧+2</span>' : ''}
+        ${myEquipsHtml}
+      </div>
+      ${me.char ? `<div class="fr-me-skill">${esc(me.char.desc)}</div>` : ''}
+    </div>
+    ${playBtns}
+  </div>` : '';
+
+  const selfAsTarget = me && targets.has(me.uid);
+
+  body.innerHTML = `<div class="fr-table">
+    <div class="fr-table-scroll">
+      ${eventBar}
+      ${statusBar}
+      <div class="fr-ring" data-n="${others.length}">
+        ${others.map((p) => playerSeatHtml(p, { isTarget: targets.has(p.uid), isThreeTarget: g.is_three_player && p.uid === g.my_target_uid })).join('')}
+      </div>
+      <div class="fr-mid">
+        <div class="fr-piles">
+          <div class="fr-pile">
+            <div class="fr-deck-back">${artHtml(ART.back, '', 'fr-back-art')}<div class="fr-deck-cnt"><b>${g.deck_count}</b><small>牌堆</small></div></div>
+          </div>
+          <div class="fr-pile">${discardHtml}<small>棄牌 ${g.discard_count}</small></div>
+        </div>
+        <div class="fr-logs">
+          <div class="fr-logs-h">事件紀錄</div>
+          <ul>${logsHtml}</ul>
+        </div>
+      </div>
+    </div>
+    <div class="fr-bottom${selfAsTarget ? ' fr-target' : ''}"${selfAsTarget ? ` data-target-uid="${esc(me.uid)}" role="button" tabindex="0" aria-label="${esc(`指定自己 ${me.name}`)}"` : ''}>
+      ${selfRow}
+      <div class="fr-hand">${handHtml || '<span class="fr-muted fr-nohand">沒有手牌</span>'}</div>
+    </div>
+  </div>`;
+}
+
+function renderGameOver(body, g) {
+  const winSet = new Set(g.winner_uids || []);
+  const rows = g.players.map((p) => {
+    const won = winSet.has(p.uid);
+    const charAv = p.char ? artHtml(ART.chars[p.char.key] || '', p.char.emoji, 'fr-char-av') : '';
+    return `<div class="fr-gorow${won ? ' fr-gowin' : ''}">
+      <span class="fr-goname">${won ? '🏆 ' : ''}${esc(p.name)}${p.is_me ? ' <em>(你)</em>' : ''}</span>
+      ${roleBadgeHtml(p.role, p.role_name, p.role_emoji)}
+      <span class="fr-gochar">${p.char ? `${charAv}<span>${esc(p.char.full_name)}</span>` : ''}</span>
+      <span class="fr-gohp">${p.alive ? `存活 ${p.hp}/${p.max_hp}` : '陣亡'}</span>
+    </div>`;
+  }).join('');
+
+  body.innerHTML = `<div class="fr-lobby">
+    <div class="fr-hero">
+      <div class="fr-hero-logo">${artHtml(ART.logo, '🏆', 'fr-logo-art')}</div>
+      <h2>${esc(g.winner_name || '')} 獲勝！</h2>
+      <p class="fr-muted">共進行 ${g.round} 輪</p>
+    </div>
+    <div class="fr-cardbox">
+      <div class="fr-golist">${rows}</div>
+      <div class="fr-actions">
+        <button class="fr-btn fr-gold" data-op="rematch">再來一局</button>
+        <button class="fr-btn" data-op="lobby">回到大廳</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── 彈出回應視窗 ──
+function instantGreenBarHtml(p) {
+  const ig = p.instant_greens || [];
+  if (!ig.length) return '';
+  return `<div class="fr-ig-bar"><small>隨時可用綠色裝備：</small>${ig.map((c) =>
+    `<button class="fr-btn fr-sm fr-green-btn" data-act='${JSON.stringify({ action: 'use_green', card_id: c.id })}'>${esc(c.emoji)} ${esc(c.name)}</button>`
+  ).join('')}</div>`;
+}
+
+function renderOverlay() {
+  const ov = $('fr-overlay');
+  if (!ov) return;
+
+  if (showRules) {
+    ov.hidden = false;
+    ov.innerHTML = `<div class="fr-modal">
+      <h3>🤠 荒野槍聲・規則速查</h3>
+      <ul class="fr-rules">
+        <li><b>基本身分（4–7 人）</b>：警長公開且 +1 血，消滅歹徒與叛徒獲勝；副警長協助警長；歹徒消滅警長（除非場上只剩 1 名叛徒）；叛徒須最後單挑贏警長。</li>
+        <li><b>邊城擴充（3／8 人）</b>：8 人局有 2 名彼此敵對的叛徒（只有最後唯一存活的那位叛徒贏）。3 人局身分全公開，副警長→叛徒、歹徒→副警長、叛徒→歹徒，親手殺死目標即勝；目標被他人殺死則改為最後存活者勝。</li>
+        <li><b>距離與判定</b>：環形較短步數（只算活人）；快馬／地窖 +1、望遠鏡／狙擊架 -1、煙霧彈 +2，最低 1。回合開始先判火藥桶（黑桃 2–9 爆 3 血），再判牢房（非紅心跳過）。</li>
+        <li><b>💰 成本牌</b>：遠距狙擊、烈酒、突擊搶劫、大亂鬥需額外棄 1 張手牌才能打出（商人費茲免成本）。</li>
+        <li><b>綠色延遲裝備</b>：放下後從<b>下一回合開始</b>可棄掉發動（老兵漢克當回合可用）；水壺與煙霧彈隨時可用（含回應／瀕死）。</li>
+        <li><b>事件牌堆</b>：第 2 輪起每輪由警長（3 人局副警長）回合開始翻開 1 張影響全場，最後固定為「最後的黃昏」（每回合開始扣 1 血）。</li>
+        <li><b>逆風</b>：改為逆時針輪流行動，群體效果（掃射／馬賊突襲／大亂鬥／市集／營火）的結算順序也反過來。</li>
+        <li><b>大霧</b>：不能指定距離大於 1 的目標（含無視距離的牌，也限制修女瑪莎把威士忌給距離大於 1 的人）。</li>
+      </ul>
+      <div class="fr-mbtns"><button class="fr-btn fr-primary" data-ui="close-rules">知道了</button></div>
+    </div>`;
+    return;
+  }
+
+  const modalTimerHead = '<div class="fr-modal-head"><span id="fr-modal-timer" class="fr-timer fr-modal-timer" hidden></span></div>';
+
+  if (costModal) {
+    const g = state?.game;
+    const { card } = costModal;
+    const choices = (g?.my_hand || []).filter((c) => c.id !== card.id);
+    ov.hidden = false;
+    ov.innerHTML = `<div class="fr-modal">
+      ${modalTimerHead}
+      <h3>💰 支付成本：${esc(card.emoji)} ${esc(card.name)}</h3>
+      <p class="fr-muted">請選擇要額外棄掉的 1 張手牌作為成本。</p>
+      <div class="fr-pick-row">${choices.map((c) => cardHtml(c, { attrs: `data-cost-card="${c.id}"` })).join('')}</div>
+      <div class="fr-mbtns"><button class="fr-btn" data-ui="close-cost">取消</button></div>
+    </div>`;
+    updateTimer();
+    return;
+  }
+
+  if (zoneModal) {
+    const { card, target, isLasso } = zoneModal;
+    const equips = isLasso ? (target.equips || []).filter((eq) => eq.color === 'blue' || eq.color === 'green') : (target.equips || []);
+    const eqBtns = equips.map((eq) =>
+      `<button class="fr-btn" data-zone="equip" data-eq-id="${eq.id}">${esc(eq.emoji)} ${esc(eq.name)}（${esc(eq.suit)}${esc(eq.rank)}）</button>`
+    ).join('');
+    ov.hidden = false;
+    ov.innerHTML = `<div class="fr-modal">
+      ${modalTimerHead}
+      <h3>${esc(card.emoji)} ${esc(card.name)} → ${esc(target.name)}</h3>
+      <p class="fr-muted">要從哪裡${card.key === 'pilfer' || isLasso ? '拿走' : '棄掉'} 1 張牌？</p>
+      <div class="fr-mbtns fr-col">
+        ${!isLasso && target.hand_count > 0 ? `<button class="fr-btn fr-primary" data-zone="hand">🃏 隨機 1 張手牌（共 ${target.hand_count} 張）</button>` : ''}
+        ${eqBtns}
+        <button class="fr-btn" data-ui="close-zone">取消</button>
+      </div>
+    </div>`;
+    updateTimer();
+    return;
+  }
+
+  const g = state?.game;
+  const p = g?.pending;
+  if (!g || !p || !p.for_me || p.kind === 'play') {
+    ov.hidden = true;
+    ov.innerHTML = '';
+    return;
+  }
+
+  const me = g.players.find((pl) => pl.is_me);
+  const handById = new Map((g.my_hand || []).map((c) => [c.id, c]));
+  const eqById = new Map(((me?.equips) || []).map((c) => [c.id, c]));
+  let html = '';
+
+  if (p.kind === 'choose_char') {
+    html = `<h3>選擇你的角色</h3>
+      <p class="fr-muted">你的身分是 <b>${esc(g.my_role_name || '')}</b>（${esc(g.my_role_desc || '')}）</p>
+      <div class="fr-char-grid">
+        ${(p.choices || []).map((ch) => `<button class="fr-char-opt" data-act='${JSON.stringify({ action: 'choose_char', char: ch.key })}'>
+          <div class="fr-co-art">${artHtml(ART.chars[ch.key] || '', ch.emoji, 'fr-art-char')}</div>
+          <div class="fr-co-name">${esc(ch.full_name)}</div>
+          <div class="fr-co-hp">基礎血量 ${ch.hp}${!g.is_three_player && g.my_role === 'sheriff' ? ' +1' : ''}</div>
+          <div class="fr-co-desc">${esc(ch.desc)}</div>
+        </button>`).join('')}
+      </div>`;
+  } else if (p.kind === 'respond_dodge') {
+    const opts = (p.card_ids || []).map((id) => handById.get(id) || eqById.get(id)).filter(Boolean);
+    const left = p.dodges_left || 1;
+    html = `<h3>💨 遭到「${esc(p.label || '開火')}」攻擊！</h3>
+      <p class="fr-muted">來自 ${esc(p.source_name || '')}，還需要打出 <b>${left}</b> 張閃身牌（含側翻／舊鐵板）。</p>
+      <div class="fr-pick-row">${opts.map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'dodge', card_id: c.id })}'` })).join('')}</div>
+      <div class="fr-mbtns"><button class="fr-btn fr-danger" data-act='{"action":"take_hit"}'>承受傷害（-1 血）</button></div>`;
+  } else if (p.kind === 'respond_raid' || p.kind === 'respond_duel') {
+    const opts = (p.card_ids || []).map((id) => handById.get(id)).filter(Boolean);
+    const title = p.kind === 'respond_raid' ? '🐎 馬賊突襲！' : `⚔️ ${esc(p.source_name || '')} 的對決！`;
+    html = `<h3>${title}</h3>
+      <p class="fr-muted">請棄掉 1 張「開火」，否則承受 1 點傷害。</p>
+      <div class="fr-pick-row">${opts.map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'discard_bang', card_id: c.id })}'` })).join('')}</div>
+      <div class="fr-mbtns"><button class="fr-btn fr-danger" data-act='{"action":"take_hit"}'>不出了（-1 血）</button></div>`;
+  } else if (p.kind === 'dying') {
+    const opts = (p.card_ids || []).map((id) => handById.get(id)).filter(Boolean);
+    html = `<h3>🆘 瀕死！</h3>
+      <p class="fr-muted">你還需要回復 <b>${p.needed}</b> 血（可打出威士忌或使用水壺）。</p>
+      <div class="fr-pick-row">${opts.map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'whiskey', card_id: c.id })}'` })).join('')}</div>
+      <div class="fr-mbtns"><button class="fr-btn fr-danger" data-act='{"action":"give_up"}'>放棄自救</button></div>`;
+  } else if (p.kind === 'daisy_counter') {
+    const opts = (p.card_ids || []).map((id) => handById.get(id)).filter(Boolean);
+    html = `<h3>🤠 牧場女反擊！</h3>
+      <p class="fr-muted">可立即對 ${esc(p.source_name || '')} 打出 1 張「開火」（無視距離、不佔額度）。</p>
+      <div class="fr-pick-row">${opts.map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'counter', card_id: c.id })}'` })).join('')}</div>
+      <div class="fr-mbtns"><button class="fr-btn" data-act='{"action":"pass"}'>放棄反擊</button></div>`;
+  } else if (p.kind === 'market_pick') {
+    html = `<h3>🏪 市集挑牌</h3>
+      <p class="fr-muted">請從翻開的牌裡挑 1 張加入手牌。</p>
+      <div class="fr-pick-row">${(p.pool || []).map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'pick', card_id: c.id })}'` })).join('')}</div>`;
+  } else if (p.kind === 'brawl_pick') {
+    const eqBtns = (p.target_equips || []).map((eq) =>
+      `<button class="fr-btn" data-act='${JSON.stringify({ action: 'brawl_pick', target_zone: 'equip', target_equip_id: eq.id })}'>棄掉 ${esc(eq.emoji)} ${esc(eq.name)}</button>`
+    ).join('');
+    html = `<h3>💢 大亂鬥 → ${esc(p.target_name || '')}</h3>
+      <p class="fr-muted">請指定要棄掉對方哪一張牌。</p>
+      <div class="fr-mbtns fr-col">
+        ${p.target_hand_count > 0 ? `<button class="fr-btn fr-primary" data-act='{"action":"brawl_pick","target_zone":"hand"}'>🃏 隨機 1 張手牌（共 ${p.target_hand_count} 張）</button>` : ''}
+        ${eqBtns}
+      </div>`;
+  } else if (p.kind === 'discard') {
+    html = `<h3>棄牌階段</h3>
+      <p class="fr-muted">手牌超過上限，還需要棄掉 <b>${p.need}</b> 張牌。</p>
+      <div class="fr-pick-row">${(g.my_hand || []).map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'discard', card_id: c.id })}'` })).join('')}</div>`;
+  } else if (p.kind === 'judge_reroll') {
+    html = `<h3>📖 說書人重判機會</h3>
+      <p class="fr-muted">剛翻出黑桃判定牌，是否重判一次？</p>
+      <div class="fr-pick-row">${p.card ? cardHtml(p.card, { interactive: false }) : ''}</div>
+      <div class="fr-mbtns">
+        <button class="fr-btn fr-primary" data-act='{"action":"reroll"}'>重判一次</button>
+        <button class="fr-btn" data-act='{"action":"keep"}'>保留結果</button>
+      </div>`;
+  } else if (p.kind === 'judge_horseshoe') {
+    html = `<h3>🧲 幸運馬蹄鐵</h3>
+      <p class="fr-muted">即將進行判定，是否棄掉「幸運馬蹄鐵」翻 2 張擇 1？</p>
+      <div class="fr-mbtns">
+        <button class="fr-btn fr-primary" data-act='{"action":"use_horseshoe"}'>發動（翻 2 選 1）</button>
+        <button class="fr-btn" data-act='{"action":"skip"}'>不使用</button>
+      </div>`;
+  } else if (p.kind === 'horseshoe_pick') {
+    html = `<h3>🧲 選擇判定結果</h3>
+      <p class="fr-muted">請從翻出的 2 張牌中選 1 張作為本次判定結果。</p>
+      <div class="fr-pick-row">${(p.cards || []).map((c) => cardHtml(c, { attrs: `data-act='${JSON.stringify({ action: 'pick', card_id: c.id })}'` })).join('')}</div>`;
+  } else if (p.kind === 'mira_scry') {
+    const cards = p.cards || [];
+    if (!miraPickState) miraPickState = { order: cards.map((c) => c.id), pos: Object.fromEntries(cards.map((c) => [c.id, 'top'])) };
+    const ordered = miraPickState.order.map((id) => cards.find((c) => c.id === id)).filter(Boolean);
+    const topNames = ordered.filter((c) => miraPickState.pos[c.id] !== 'bottom').map((c) => esc(c.name));
+    const botNames = ordered.filter((c) => miraPickState.pos[c.id] === 'bottom').map((c) => esc(c.name));
+    html = `<h3>🔮 吉普賽人預視牌堆</h3>
+      <p class="fr-muted">點擊卡片切換要放回「牌堆頂」或「牌堆底」。</p>
+      <div class="fr-pick-row">${ordered.map((c) => {
+        const where = miraPickState.pos[c.id] === 'bottom' ? '放底' : '放頂';
+        return `<div class="fr-mira-item" data-mira-id="${c.id}" role="button" tabindex="0" aria-label="${esc(`${c.name}：目前${where}，點擊切換`)}">${cardHtml(c, { selected: where === '放頂', interactive: false })}<span class="fr-badge ${where === '放頂' ? 'fr-b-gold' : 'fr-b-info'}">${where}</span></div>`;
+      }).join('')}</div>
+      ${topNames.length ? `<p class="fr-muted">牌堆頂順序（左邊最先抽到）：${topNames.join(' → ')}</p>` : ''}
+      ${botNames.length ? `<p class="fr-muted">牌堆底順序（左邊最底端）：${botNames.join(' → ')}</p>` : ''}
+      <div class="fr-mbtns">
+        ${ordered.length === 2 ? '<button class="fr-btn" data-ui="mira-swap">對調順序</button>' : ''}
+        <button class="fr-btn fr-primary" data-ui="mira-confirm">確認放回</button>
+      </div>`;
+  } else if (p.kind === 'joe_choice') {
+    html = `<h3>🛠️ 鐵路工抽牌</h3>
+      <p class="fr-muted">選擇一般抽牌，或看牌堆頂 3 張拿 1 張並排回其餘順序。</p>
+      <div class="fr-mbtns">
+        <button class="fr-btn fr-primary" data-act='{"action":"peek3"}'>看頂 3 拿 1</button>
+        <button class="fr-btn" data-act='{"action":"draw_normal"}'>一般抽牌</button>
+      </div>`;
+  } else if (p.kind === 'joe_pick') {
+    const cards = p.cards || [];
+    if (!joePickState) joePickState = { keepId: cards[0]?.id ?? null, rest: cards.slice(1).map((c) => c.id) };
+    const restCards = joePickState.rest.map((id) => cards.find((c) => c.id === id)).filter(Boolean);
+    html = `<h3>🛠️ 選擇要拿走的 1 張</h3>
+      <div class="fr-pick-row">${cards.map((c) => cardHtml(c, { selected: joePickState.keepId === c.id, attrs: `data-joe-keep="${c.id}"` })).join('')}</div>
+      <p class="fr-muted">其餘放回牌堆頂的順序（左邊最先抽到）：${restCards.map((c) => esc(c.name)).join(' → ')}</p>
+      <div class="fr-mbtns">
+        ${restCards.length === 2 ? '<button class="fr-btn" data-ui="joe-swap">對調放回順序</button>' : ''}
+        <button class="fr-btn fr-primary" data-ui="joe-confirm">確認</button>
+      </div>`;
+  } else if (p.kind === 'owen_give') {
+    const cards = p.cards || [];
+    if (!owenPickState) owenPickState = { cardId: cards[0]?.id ?? null };
+    html = `<h3>📯 驛站長交牌</h3>
+      <p class="fr-muted">先選 1 張要面朝下交出去的牌，再選對象（其餘留給你）。</p>
+      <div class="fr-pick-row">${cards.map((c) => cardHtml(c, { selected: owenPickState.cardId === c.id, attrs: `data-owen-card="${c.id}"` })).join('')}</div>
+      <div class="fr-mbtns">${(p.targets || []).map((t) => `<button class="fr-btn fr-primary" data-owen-target="${esc(t.uid)}">交給 ${esc(t.name)}</button>`).join('')}</div>`;
+  }
+
+  if (html) html += instantGreenBarHtml(p);
+  ov.hidden = !html;
+  ov.innerHTML = html ? `<div class="fr-modal">${modalTimerHead}${html}</div>` : '';
+  if (html) updateTimer();
+}
+
+function onKeyDown(ev) {
+  if (!panel || panel.hidden) return;
+  if (ev.key === 'Escape') {
+    if (showRules) {
+      showRules = false; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
+    } else if (costModal) {
+      costModal = null; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
+    } else if (zoneModal) {
+      zoneModal = null; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
+    } else if (isMustRespondPending()) {
+      ev.preventDefault(); ev.stopPropagation();
+    } else if (selectedCardId !== null || selectedGreenId !== null || abilityMode !== null) {
+      selectedCardId = null; selectedGreenId = null; abilityMode = null; render(); ev.preventDefault(); ev.stopPropagation();
+    }
+    return;
+  }
+  if ((ev.key === 'Enter' || ev.key === ' ') && panel.contains(ev.target)) {
+    const tag = ev.target.tagName;
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'A' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const el = ev.target.closest('[role="button"][tabindex="0"]');
+    if (el && panel.contains(el)) {
+      ev.preventDefault();
+      el.click();
+    }
+  }
+}
+
+function submitPlayAction(card, info, baseAction) {
+  if ((info.cost_discard || 0) > 0) {
+    costModal = { card, baseAction };
+    renderOverlay();
+  } else {
+    run('act', { action: baseAction });
+  }
+}
+
+function onPanelChange(ev) {
+  const optInput = ev.target.closest('input[data-opt]');
+  if (optInput && !optInput.disabled) {
+    run('set_options', { [optInput.dataset.opt]: !!optInput.checked });
+  }
+}
+
+function onPanelClick(ev) {
+  // 點擊選區 / 成本 / 規則彈窗背景遮罩 = 關閉；必須回應的彈窗不可關閉
+  if (ev.target === $('fr-overlay')) {
+    if (showRules) { showRules = false; renderOverlay(); }
+    else if (costModal) { costModal = null; renderOverlay(); }
+    else if (zoneModal) { zoneModal = null; renderOverlay(); }
+    return;
+  }
+
+  const opBtn = ev.target.closest('[data-op]');
+  if (opBtn && !opBtn.disabled) {
+    run(opBtn.dataset.op);
+    return;
+  }
+
+  const uiBtn = ev.target.closest('[data-ui]');
+  if (uiBtn) {
+    const act = uiBtn.dataset.ui;
+    if (act === 'close-rules') { showRules = false; renderOverlay(); }
+    else if (act === 'close-zone') { zoneModal = null; renderOverlay(); }
+    else if (act === 'close-cost') { costModal = null; renderOverlay(); }
+    else if (act === 'cancel-sel') { selectedCardId = null; selectedGreenId = null; abilityMode = null; render(); }
+    else if (act === 'toggle-ability') {
+      const ab = uiBtn.dataset.ab;
+      abilityMode = abilityMode === ab ? null : ab;
+      selectedCardId = null;
+      selectedGreenId = null;
+      render();
+    } else if (act === 'joe-swap' && joePickState) { joePickState.rest.reverse(); renderOverlay(); }
+    else if (act === 'joe-confirm' && joePickState) {
+      const payload = { action: 'joe_pick', keep_id: joePickState.keepId, top_order: joePickState.rest };
+      joePickState = null;
+      run('act', { action: payload });
+    } else if (act === 'mira-swap' && miraPickState) {
+      miraPickState.order.reverse();
+      renderOverlay();
+    } else if (act === 'mira-confirm' && miraPickState) {
+      const top = miraPickState.order.filter((id) => miraPickState.pos[id] !== 'bottom');
+      const bottom = miraPickState.order.filter((id) => miraPickState.pos[id] === 'bottom');
+      miraPickState = null;
+      run('act', { action: { action: 'mira_scry', top, bottom } });
+    }
+    return;
+  }
+
+  const miraItem = ev.target.closest('[data-mira-id]');
+  if (miraItem && miraPickState) {
+    const id = Number(miraItem.dataset.miraId);
+    miraPickState.pos[id] = miraPickState.pos[id] === 'bottom' ? 'top' : 'bottom';
+    renderOverlay();
+    return;
+  }
+
+  const costCard = ev.target.closest('[data-cost-card]');
+  if (costCard && costModal) {
+    const costId = Number(costCard.dataset.costCard);
+    const payload = { ...costModal.baseAction, cost_card_id: costId };
+    costModal = null;
+    selectedCardId = null;
+    run('act', { action: payload });
+    return;
+  }
+
+  const zoneBtn = ev.target.closest('[data-zone]');
+  if (zoneBtn && zoneModal) {
+    const { card, target, isLasso } = zoneModal;
+    zoneModal = null;
+    selectedCardId = null;
+    selectedGreenId = null;
+    if (isLasso) {
+      run('act', { action: { action: 'use_green', card_id: card.id, target: target.uid, target_equip_id: Number(zoneBtn.dataset.eqId) } });
+      return;
+    }
+    const base = { action: 'play_card', card_id: card.id, target: target.uid, target_zone: zoneBtn.dataset.zone };
+    if (zoneBtn.dataset.eqId) base.target_equip_id = Number(zoneBtn.dataset.eqId);
+    const info = state?.game?.pending?.playable?.[String(card.id)] || {};
+    submitPlayAction(card, info, base);
+    return;
+  }
+
+  const joeKeep = ev.target.closest('[data-joe-keep]');
+  if (joeKeep && state?.game?.pending?.kind === 'joe_pick') {
+    const kid = Number(joeKeep.dataset.joeKeep);
+    const cards = state.game.pending.cards || [];
+    joePickState = { keepId: kid, rest: cards.filter((c) => c.id !== kid).map((c) => c.id) };
+    renderOverlay();
+    return;
+  }
+
+  const owenCard = ev.target.closest('[data-owen-card]');
+  if (owenCard) {
+    owenPickState = { cardId: Number(owenCard.dataset.owenCard) };
+    renderOverlay();
+    return;
+  }
+
+  const owenTarget = ev.target.closest('[data-owen-target]');
+  if (owenTarget && owenPickState?.cardId) {
+    const payload = { action: 'owen_give', card_id: owenPickState.cardId, target: owenTarget.dataset.owenTarget };
+    owenPickState = null;
+    run('act', { action: payload });
+    return;
+  }
+
+  const actEl = ev.target.closest('[data-act]');
+  if (actEl) {
+    try {
+      const action = JSON.parse(actEl.dataset.act);
+      run('act', { action });
+    } catch { showErr('動作格式錯誤'); }
+    return;
+  }
+
+  // 點選自己裝備區的可用綠色牌（水壺／煙霧彈在遊戲進行中隨時可點）
+  const greenEl = ev.target.closest('[data-green-id]');
+  if (greenEl && state?.game?.phase === 'playing') {
+    const gid = Number(greenEl.dataset.greenId);
+    const isMyPlay = state.game.pending?.kind === 'play' && state.game.pending.for_me;
+    if (!isMyPlay) {
+      if ((state.game.my_instant_greens || []).includes(gid)) {
+        run('act', { action: { action: 'use_green', card_id: gid } });
+      }
+      return;
+    }
+    const gi = state.game.pending.ready_greens?.[String(gid)];
+    if (!gi || !gi.usable) {
+      showErr(gi?.reason || '這張綠色裝備目前不能發動');
+      return;
+    }
+    if (gi.target_mode === 'self') {
+      selectedGreenId = null;
+      run('act', { action: { action: 'use_green', card_id: gid } });
+    } else {
+      selectedGreenId = selectedGreenId === gid ? null : gid;
+      selectedCardId = null;
+      abilityMode = null;
+      render();
+    }
+    return;
+  }
+
+  // 點選目標玩家
+  const tgtEl = ev.target.closest('[data-target-uid]');
+  if (tgtEl && state?.game?.pending?.kind === 'play' && state.game.pending.for_me) {
+    const uid = tgtEl.dataset.targetUid;
+    const g = state.game;
+    if (abilityMode === 'peek_role' && (g.pending.ability_targets || []).includes(uid)) {
+      abilityMode = null;
+      run('act', { action: { action: 'ability', target: uid } });
+      return;
+    }
+    if (selectedGreenId) {
+      const gi = g.pending.ready_greens?.[String(selectedGreenId)];
+      const me = g.players.find((p) => p.is_me);
+      const eq = me?.equips.find((e) => e.id === selectedGreenId);
+      if (eq && gi?.usable && (gi.targets || []).includes(uid)) {
+        if (gi.target_mode === 'player_equip') {
+          const target = g.players.find((p) => p.uid === uid);
+          const stealable = (target?.equips || []).filter((e) => e.color === 'blue' || e.color === 'green');
+          if (stealable.length === 1) {
+            selectedGreenId = null;
+            run('act', { action: { action: 'use_green', card_id: eq.id, target: uid, target_equip_id: stealable[0].id } });
+          } else if (stealable.length > 1) {
+            zoneModal = { card: eq, target, isLasso: true };
+            renderOverlay();
+          }
+        } else {
+          selectedGreenId = null;
+          run('act', { action: { action: 'use_green', card_id: eq.id, target: uid } });
+        }
+        return;
+      }
+    }
+    if (selectedCardId) {
+      const card = g.my_hand.find((c) => c.id === selectedCardId);
+      const info = g.pending.playable?.[String(selectedCardId)];
+      if (card && info?.playable && (info.targets || []).includes(uid)) {
+        if (info.target_mode === 'player_zone') {
+          const target = g.players.find((p) => p.uid === uid);
+          if (target) {
+            if (target.equips.length === 0 && target.hand_count > 0) {
+              selectedCardId = null;
+              submitPlayAction(card, info, { action: 'play_card', card_id: card.id, target: uid, target_zone: 'hand' });
+            } else {
+              zoneModal = { card, target, isLasso: false };
+              renderOverlay();
+            }
+            return;
+          }
+        }
+        selectedCardId = null;
+        submitPlayAction(card, info, { action: 'play_card', card_id: card.id, target: uid });
+        return;
+      }
+    }
+  }
+
+  // 點選手牌
+  const cardEl = ev.target.closest('[data-card-id]');
+  if (cardEl && state?.game?.pending?.kind === 'play' && state.game.pending.for_me) {
+    const cid = Number(cardEl.dataset.cardId);
+    if (abilityMode === 'cycle_one') {
+      abilityMode = null;
+      run('act', { action: { action: 'ability', card_id: cid } });
+      return;
+    }
+    const g = state.game;
+    const card = g.my_hand.find((c) => c.id === cid);
+    const info = g.pending.playable?.[String(cid)];
+    if (!info || !info.playable || !card) {
+      showErr(info?.reason || '這張牌現在不能打出');
+      return;
+    }
+    if (info.target_mode === 'none' || info.target_mode === 'self') {
+      selectedCardId = null;
+      selectedGreenId = null;
+      submitPlayAction(card, info, { action: 'play_card', card_id: cid });
+    } else {
+      selectedCardId = selectedCardId === cid ? null : cid;
+      selectedGreenId = null;
+      abilityMode = null;
+      render();
+    }
+    return;
+  }
+
+  // 點牌桌空白處 = 取消目前選取
+  if (
+    (selectedCardId !== null || selectedGreenId !== null || abilityMode !== null) &&
+    ev.target.closest('#fr-body') &&
+    !ev.target.closest('button, input, label, [data-card-id], [data-green-id], .fr-target')
+  ) {
+    selectedCardId = null;
+    selectedGreenId = null;
+    abilityMode = null;
+    render();
+  }
+}
+
+export function initFrontier(autoOpen = false, useMock = false) {
+  mockMode = !!useMock;
+  build();
+  if (mockMode) {
+    setMockFrontierPush(applyState);
+  } else {
+    onFrontier({
+      push: applyState,
+      auth: () => { if (panel && !panel.hidden) run('state'); },
+      conn: (ok) => { wsDisconnected = !ok; updateConnBadge(); },
+    });
+  }
+  if (autoOpen) open();
+}

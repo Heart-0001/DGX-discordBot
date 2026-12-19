@@ -11,6 +11,7 @@ WebSocket api/live?g=伺服器&c=頻道&sid=
   上行 {type:'react', emoji}；{type:'music', action:'pause'|'resume'|'skip'|'remove'|'volume', index, url, level, quiet}；
        {type:'add', query, next}
        {type:'fun', id, op, ...}：活動面板，轉給 cogs/fun_web.py(回覆和推播格式見那邊)
+       {type:'frontier', id, op, ...}：荒野槍聲桌遊，轉給 cogs/frontier.py(回覆與 frontier-push 格式見 tools/FRONTIER_PROTOCOL.md)
 權限：在場的人都能按表情；音樂操作要在語音頻道裡(bot 已在別的頻道就要同一個)，規則在 MusicCog._check_member。
 """
 import asyncio
@@ -147,6 +148,13 @@ class ActLiveCog(commands.Cog):
                     else:
                         await ws.send_json({'type': 'fun', 'id': m.get('id'), 'ok': False, 'error': '活動模組沒有載入'})
                     continue
+                if m.get('type') == 'frontier':      # 荒野槍聲(cogs/frontier.py 自己處理沒登入的情況)
+                    fr = self.bot.get_cog('FrontierCog')
+                    if fr:
+                        asyncio.ensure_future(fr.op(ws, gid, cid, sess, m))
+                    else:
+                        await ws.send_json({'type': 'frontier', 'id': m.get('id'), 'ok': False, 'error': '荒野槍聲模組沒有載入'})
+                    continue
                 if not sess:
                     await self._toast(ws, '要先授權登入才能操作' if self.secret else '機器人還沒設定登入(client secret)', False)
                     continue
@@ -190,6 +198,16 @@ class ActLiveCog(commands.Cog):
     async def send_guild(self, gid: int, msg: dict):
         """推給這個伺服器所有開著的 Activity(慶祝特效)。"""
         await self._send_where(lambda g, u: g == gid, msg)
+
+    async def send_channel_user(self, cid: int, uid: int, msg: dict):
+        """推給指定語音頻道裡某位已登入玩家的 Activity（荒野槍聲用）。"""
+        for w in list(self._socks.get(cid, ())):
+            meta = self._meta.get(w)
+            if meta and meta[1] == uid and not w.closed:
+                try:
+                    await w.send_json(msg)
+                except (ConnectionResetError, RuntimeError):
+                    pass
 
     async def _send_where(self, pred, msg: dict):
         for w, (g, u) in list(self._meta.items()):

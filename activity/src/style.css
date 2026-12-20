@@ -1879,6 +1879,15 @@ html.pip .fr-fab, html.pip .fr-panel { display: none !important; }
 .fr-round .fr-seat:hover { z-index: 60; }
 @media (hover: none) { .fr-seat:hover .fr-seat-tip { display: none; } }
 
-/* 大廳戰績 */
-.fr-lstats { display:flex; flex-wrap:wrap; gap:4px 14px; margin:-2px 0 4px 44px; padding:5px 10px; font-size:12.5px; color:#d9c7a3; background:rgba(0,0,0,.18); border-radius:7px; }
-.fr-lstats b { color:#f5cd78; }
+/* 大廳戰績(右邊一欄) */
+.fr-lobby:has(.fr-has-stats) { max-width: 960px; }
+.fr-lobby-cols { display: flex; flex-direction: column; gap: 14px; }
+.fr-lobby-cols.fr-has-stats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); align-items: start; }
+.fr-statbox { gap: 8px; }
+.fr-st-card { padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, .05); display: flex; flex-direction: column; gap: 3px; }
+.fr-st-name { font-weight: 700; color: #f8d488; }
+.fr-st-line { font-size: 12.5px; color: #d9c7a3; }
+.fr-st-line b { color: #f5cd78; }
+.fr-st-line small { color: #b9a682; }
+.fr-st-rate { float: right; font-weight: 800; color: #9be37a; }
+@media (max-width: 760px) { .fr-lobby-cols.fr-has-stats { grid-template-columns: 1fr; } }

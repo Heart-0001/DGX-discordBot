@@ -581,10 +581,11 @@ function render() {
 function statsHtml(m) {
   const st = m.stats;
   if (!st) return '';
-  if (!st.games) return '<div class="fr-lstats fr-muted">還沒有戰績</div>';
-  const best = st.best_char ? `<span>🏆 勝率最高：<b>${esc(st.best_char.name)}</b> ${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</span>` : '';
-  const top = st.top_char ? `<span>🎭 最常玩：<b>${esc(st.top_char.name)}</b> ${st.top_char.games} 場</span>` : '';
-  return `<div class="fr-lstats"><span>📊 <b>${st.wins}</b> 勝 <b>${st.games - st.wins}</b> 敗　勝率 <b>${st.rate}%</b></span>${best}${top}</div>`;
+  const head = `<div class="fr-st-name">${esc(m.name)}</div>`;
+  if (!st.games) return `<div class="fr-st-card">${head}<div class="fr-muted fr-st-line">還沒有戰績</div></div>`;
+  const best = st.best_char ? `<div class="fr-st-line">🏆 勝率最高 <b>${esc(st.best_char.name)}</b> <small>${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</small></div>` : '';
+  const top = st.top_char ? `<div class="fr-st-line">🎭 最常玩 <b>${esc(st.top_char.name)}</b> <small>${st.top_char.games} 場</small></div>` : '';
+  return `<div class="fr-st-card">${head}<div class="fr-st-line">📊 <b>${st.wins}</b> 勝 <b>${st.games - st.wins}</b> 敗 <span class="fr-st-rate">${st.rate}%</span></div>${best}${top}</div>`;
 }
 
 function renderLobby(body) {
@@ -597,9 +598,10 @@ function renderLobby(body) {
         <span class="fr-seat-no">#${i + 1}</span>
         <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}${m.bot ? ' <em>(隨便出牌)</em>' : ''}</span>
         ${m.uid === state.host ? '<span class="fr-badge fr-b-gold">房主</span>' : ''}
-      </div>${statsHtml(m)}`).join('')
+      </div>`).join('')
     : '<div class="fr-muted fr-empty">目前還沒有房間，按下方按鈕開一桌吧！</div>';
 
+  const statCards = members.map(statsHtml).join('');
   const canEditOpts = state.status === 'lobby' && (state.is_host || mockMode);
   const optBox = state.status === 'lobby' ? `<div class="fr-opts">
     <div class="fr-opts-h"><b>遊戲模組</b>${canEditOpts ? '<small>房主可切換</small>' : '<small>由房主決定</small>'}</div>
@@ -638,11 +640,14 @@ function renderLobby(body) {
       <p class="fr-muted">${opts.exp_frontier ? '3–8' : '4–7'} 人西部身分卡牌對決｜隱藏身分 × 座位距離 × 裝備與反擊</p>
       ${mockMode ? '<span class="fr-badge fr-b-info">Mock 試玩模式（本地假資料）</span>' : ''}
     </div>
+    <div class="fr-lobby-cols${statCards ? ' fr-has-stats' : ''}">
     <div class="fr-cardbox">
       <div class="fr-cb-h"><b>目前玩家（${members.length}/${state.max_players}）</b>${need && state.status === 'lobby' ? `<small>還差 ${need} 人</small>` : ''}</div>
       <div class="fr-llist">${memberRows}</div>
       ${optBox}
       <div class="fr-actions">${actions}</div>
+    </div>
+    ${statCards ? `<div class="fr-cardbox fr-statbox"><div class="fr-cb-h"><b>📊 戰績</b><small>電腦不算</small></div>${statCards}</div>` : ''}
     </div>
   </div>`;
 }

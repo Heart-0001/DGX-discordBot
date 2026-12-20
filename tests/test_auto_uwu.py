@@ -1,4 +1,4 @@
-"""擁有者進語音：bot 不在語音 → 進來放 uwu；bot 在同頻道閒著 → 直接放 uwu。"""
+"""擁有者進語音：bot 在同頻道閒著 → 直接放 uwu；bot 不在語音 → 不動。"""
 import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock
@@ -40,14 +40,13 @@ class TestAutoUwu(unittest.IsolatedAsyncioTestCase):
         after.channel.send.assert_not_called()
         self.assertEqual(cog._auto_uwu_busy, set())
 
-    async def test_bot_not_in_voice_joins_and_plays(self):
+    async def test_bot_not_in_voice_does_not_join(self):
+        # 2026-12-20：bot 不在語音就不要自己進來
         cog, vc, member, before, after = setup_case(in_voice=False)
-        cog._manual_discard = {1}
         await cog.on_voice_state_update(member, before, after)
-        after.channel.connect.assert_awaited_once()
-        cog._start_song.assert_called_once()
-        self.assertIs(cog._start_song.call_args.args[1], vc)
-        self.assertEqual(cog._manual_discard, set())
+        after.channel.connect.assert_not_awaited()
+        cog.fetch_info.assert_not_awaited()
+        cog._start_song.assert_not_called()
 
     async def test_not_owner(self):
         for in_voice in (True, False):

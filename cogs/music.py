@@ -1054,7 +1054,7 @@ class MusicCog(commands.Cog):
         await self.randomlist.callback(self, interaction, UWU_PLAYLIST)
 
     # ── 擁有者跟 bot 同頻道、沒在播 → 自動接 uwu ──────────────────
-    # 兩個入口：擁有者進語音(bot 不在語音就自己進來)；watchdog 每 3 秒看
+    # 兩個入口：擁有者進到 bot 所在的頻道；watchdog 每 3 秒看(bot 不在語音不會自己進來)
     # 「擁有者在 bot 的頻道 + 沒播沒暫停 + 隊列空」(/come 進來、別人的歌播完都算)。
     AUTO_UWU_IDLE_TICKS = 2            # 閒置連續幾輪(×3s)才接，避開換歌的空檔
     AUTO_UWU_IDLE_TICKS_AUTOPLAY = 10  # 開著 autoplay → 讓 autoplay 先接，約 30s 還沒聲音才補
@@ -1069,11 +1069,13 @@ class MusicCog(commands.Cog):
         if after.channel == guild.afk_channel:
             return log.info(f'自動 uwu 略過 [{guild.name}]：AFK 頻道')
         vc = guild.voice_client
-        if vc is not None and vc.is_connected():
-            if vc.channel != after.channel:
-                return log.info(f'自動 uwu 略過 [{guild.name}]：bot 在別的頻道 {vc.channel.name}')
-            if vc.is_playing() or vc.is_paused():
-                return
+        if vc is None or not vc.is_connected():
+            # 2026-12-20 使用者要求：bot 不在語音就不要自己進來，只有兩個人本來就同頻道才接
+            return log.info(f'自動 uwu 略過 [{guild.name}]：bot 不在語音')
+        if vc.channel != after.channel:
+            return log.info(f'自動 uwu 略過 [{guild.name}]：bot 在別的頻道 {vc.channel.name}')
+        if vc.is_playing() or vc.is_paused():
+            return
         self.get_state(guild.id).auto_uwu_hold = False   # 擁有者重進 = 重新開始
         await self._kick_auto_uwu(guild, after.channel, '擁有者進語音')
 

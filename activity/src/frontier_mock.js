@@ -108,7 +108,7 @@ function initLobby(opts) {
 function addLog(text) {
   if (!room?.game) return;
   room.game.logs.push(text);
-  if (room.game.logs.length > 30) room.game.logs = room.game.logs.slice(-30);
+  if (room.game.logs.length > 40) room.game.logs = room.game.logs.slice(-40);
 }
 
 function alivePlayers() {
@@ -131,6 +131,9 @@ function discardCard(c) {
   if (!c || !room?.game) return;
   room.game.discard_top = c;
   room.game.discard_count += 1;
+  const g = room.game;
+  const by = g.players.find((p) => String(p.uid) === String(g.turn_uid)) || g.players[0];
+  g.last_play = { card: c, by_uid: by.uid, by_name: by.name, target_uid: null, target_name: null, seq: (g.last_play?.seq || 0) + 1 };
 }
 
 function drawFromDeck(p, n) {
@@ -569,7 +572,7 @@ function buildView() {
       is_three_player: false, my_target_uid: null, my_target_name: null,
       active_event: clone(g.active_event), event_deck_count: g.event_deck_count, event_flip_seq: g.event_flip_seq,
       phase: g.phase, step_seq: g.step_seq, round: g.round, turn_uid: g.turn_uid,
-      deck_count: g.deck_count, discard_count: g.discard_count, discard_top: clone(g.discard_top),
+      deck_count: g.deck_count, discard_count: g.discard_count, discard_top: clone(g.discard_top), last_play: clone(g.last_play || null),
       players: g.players.map((p) => {
         const showRole = p.role_revealed || p.uid === MY_UID || p.peeked || g.phase === 'gameover';
         return {
@@ -602,6 +605,7 @@ export async function mockFrontier(op, args = {}) {
     if ('exp_events' in args) room.options.exp_events = !!args.exp_events;
     return buildView();
   }
+  if (op === 'disband' || op === 'add_bot' || op === 'remove_bot') { initLobby(room.options); return buildView(); }
   if (op === 'lobby' || op === 'create' || op === 'join') { initLobby(room.options); return buildView(); }
   if (op === 'start' || op === 'rematch') { startGame(); return buildView(); }
   if (op === 'auto_dodge') { if (room.game) room.game.players[0].auto_dodge = !!args.enabled; return buildView(); }

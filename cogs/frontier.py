@@ -11,11 +11,13 @@ import asyncio
 import json
 import logging
 import os
+import random
 import time
 from typing import Any, Optional
 
 from discord.ext import commands
 
+from games.frontier_ai import choose_action as ai_choose_action
 from games.frontier_logic import FrontierError, Game
 
 log = logging.getLogger(__name__)
@@ -25,6 +27,14 @@ MIN_PLAYERS = 4
 MAX_PLAYERS = 7
 EXP_MIN_PLAYERS = 3
 EXP_MAX_PLAYERS = 8
+BOT_UID_MAX = 1000          # 電腦玩家的 uid 用 1..999（Discord uid 不可能這麼小）
+BOT_DELAY = 1.6            # 電腦每個動作間隔秒數
+PLAY_PAUSE_TARGET = 3.0    # 有人對別人出牌(開火、繳械…)後，電腦先等軌跡動畫播完
+PLAY_PAUSE_PLAIN = 1.2     # 其他出牌後的額外停頓
+
+
+def _is_bot_uid(uid: Any) -> bool:
+    return isinstance(uid, int) and 0 < uid < BOT_UID_MAX
 
 
 def _norm_options(raw: Any) -> dict[str, bool]:
@@ -47,6 +57,10 @@ class FrontierCog(commands.Cog):
         self.bot = bot
         self.rooms: dict[int, dict[str, Any]] = {}      # cid → room dict
         self._timers: dict[int, asyncio.Task] = {}      # cid → timeout task
+        self._bot_tasks: dict[int, asyncio.Task] = {}   # cid → 電腦玩家行動 task
+        self._play_seen: dict[int, int] = {}            # cid → 電腦已看過的 last_play seq
+        self._judge_seen: dict[int, int] = {}           # cid → 已讓人看過的判定 seq
+        self._disbanded: dict[int, tuple[int, set[int]]] = {}  # cid → (gid, 原成員) 解散後推一次空狀態
         self._load()
 
     async def cog_load(self):
@@ -60,12 +74,14 @@ class FrontierCog(commands.Cog):
                     # 重啟後給玩家短暫緩衝時間重新連線
                     room['deadline'] = now + 5.0
                 self._schedule_timeout(cid)
+                self._kick_bots(cid)
         log.info(f'🤠 荒野槍聲已載入（恢復 {len(self.rooms)} 間房）')
 
     async def cog_unload(self):
-        for task in list(self._timers.values()):
+        for task in list(self._timers.values()) + list(self._bot_tasks.values()):
             task.cancel()
         self._timers.clear()
+        self._bot_tasks.clear()
 
     # ── 存讀檔（只寫 DATA_FILE） ──
     def _backup_bad_file(self):
@@ -104,7 +120,8 @@ class FrontierCog(commands.Cog):
                     'cid': cid,
                     'gid': int(v.get('gid', 0)),
                     'host': int(v['host']) if v.get('host') is not None else None,
-                    'members': [{'uid': int(m['uid']), 'name': str(m.get('name') or '')}
+                    'members': [{'uid': int(m['uid']), 'name': str(m.get('name') or ''),
+                                 **({'bot': True} if m.get('bot') else {})}
                                 for m in v.get('members', [])],
                     'options': _norm_options(v.get('options')),
                     'game': game,
@@ -203,7 +220,7 @@ class FrontierCog(commands.Cog):
             'logged_in': logged_in,
             'my_uid': str(viewer_uid) if viewer_uid is not None else None,
             'host': str(room['host']) if room['host'] is not None else None,
-            'members': [{'uid': str(m['uid']), 'name': m['name']} for m in room['members']],
+            'members': [{'uid': str(m['uid']), 'name': m['name'], 'bot': bool(m.get('bot'))} for m in room['members']],
             'options': opts,
             'joined': joined,
             'is_host': is_host,
@@ -222,11 +239,21 @@ class FrontierCog(commands.Cog):
         room = self.rooms.get(cid)
         gid = room['gid'] if room else 0
         if room:
-            targets.update(m['uid'] for m in room['members'])
+            targets.update(m['uid'] for m in room['members'] if not m.get('bot'))
+        else:
+            gone = self._disbanded.pop(cid, None)
+            if gone:
+                gid = gone[0]
+                targets.update(gone[1])
         if hasattr(act, 'users_in') and gid:
             for u in act.users_in(cid):
                 if self._in_voice_channel(gid, cid, u):
                     targets.add(u)
+        if not room:
+            # 房間被解散：推空狀態
+            for uid in targets:
+                await act.send_channel_user(cid, uid, {'type': 'frontier-push', 'data': self._empty_room_view(uid, logged_in=True)})
+            return
         for uid in targets:
             data = self._room_view(cid, uid, logged_in=True)
             await act.send_channel_user(cid, uid, {'type': 'frontier-push', 'data': data})
@@ -306,6 +333,114 @@ class FrontierCog(commands.Cog):
         self._save()
         self._schedule_timeout(cid)
         await self._push_room(cid)
+        self._kick_bots(cid)
+
+    # ── 電腦玩家（隨便出牌） ──
+    def _pending_bot(self, room: dict[str, Any]) -> Optional[int]:
+        game: Optional[Game] = room.get('game')
+        if not game or game.phase == 'gameover' or not game.pending:
+            return None
+        bots = {m['uid'] for m in room['members'] if m.get('bot')}
+        if not bots:
+            return None
+        pend = game.pending
+        uids = [pend['uid']] if pend.get('uid') is not None else list(pend.get('uids') or [])
+        for u in uids:
+            if int(u) in bots:
+                return int(u)
+        return None
+
+    def _kick_bots(self, cid: int):
+        room = self.rooms.get(cid)
+        if not room or self._pending_bot(room) is None:
+            return
+        t = self._bot_tasks.get(cid)
+        if t and not t.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._bot_tasks[cid] = loop.create_task(self._bot_loop(cid))
+
+    @staticmethod
+    def _bot_pick(acts: list[dict[str, Any]]) -> dict[str, Any]:
+        ends = [a for a in acts if a.get('action') == 'end_play']
+        rest = [a for a in acts if a.get('action') not in ('end_play', 'ability')]
+        if ends and (not rest or random.random() < 0.3):
+            return ends[0]
+        if rest:
+            # 能出牌就出，回應時盡量閃 / 自救
+            good = [a for a in rest if a.get('action') in ('dodge', 'whiskey', 'discard_bang', 'counter')]
+            if good and random.random() < 0.8:
+                return random.choice(good)
+            return random.choice(rest)
+        return random.choice(acts)
+
+    async def _bot_loop(self, cid: int):
+        try:
+            for _ in range(400):
+                await asyncio.sleep(BOT_DELAY)
+                room = self.rooms.get(cid)
+                if not room:
+                    return
+                u = self._pending_bot(room)
+                if u is None:
+                    return
+                game: Game = room['game']
+                lj = getattr(game, 'last_judge', None)
+                if lj and lj.get('seq') != self._judge_seen.get(cid):
+                    self._judge_seen[cid] = lj.get('seq')
+                    await asyncio.sleep(5)   # 讓真人看清楚判定結果
+                    room = self.rooms.get(cid)
+                    if not room or room['game'] is not game or self._pending_bot(room) != u:
+                        continue
+                lp = getattr(game, 'last_play', None)
+                if lp and lp.get('seq') != self._play_seen.get(cid):
+                    first = cid not in self._play_seen
+                    self._play_seen[cid] = lp.get('seq')
+                    if not first:
+                        # 讓真人看清楚剛剛誰對誰出了什麼牌
+                        await asyncio.sleep(PLAY_PAUSE_TARGET if lp.get('target_uid') is not None else PLAY_PAUSE_PLAIN)
+                        room = self.rooms.get(cid)
+                        if not room or room['game'] is not game or self._pending_bot(room) != u:
+                            continue
+                prev = game.step_seq
+                done = False
+                acts = game.legal_actions(u) or []
+                random.shuffle(acts)
+                for _try in range(6):
+                    if not acts:
+                        break
+                    a = None
+                    if _try == 0:
+                        try:
+                            a = ai_choose_action(game, u, acts)
+                        except Exception as e:
+                            log.warning(f'🤠 電腦 AI 出錯，改隨機: {e!r}')
+                    if a is None:
+                        a = self._bot_pick(acts)
+                    try:
+                        game.act(u, a)
+                        done = True
+                        break
+                    except FrontierError:
+                        acts = [x for x in acts if x is not a]
+                if not done:
+                    try:
+                        game.timeout()
+                    except Exception as e:
+                        log.warning(f'🤠 電腦玩家 {u} 無法行動，停止: {e!r}')
+                        return
+                if game.step_seq != prev:
+                    self._update_deadline(room)
+                    self._schedule_timeout(cid)
+                self._save()
+                await self._push_room(cid)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            log.exception(f'🤠 房間 {cid} 電腦玩家出錯: {e!r}')
 
     # ── WebSocket 入口（由 ActLiveCog 呼叫） ──
     async def op(self, ws, gid: int, cid: int, sess: Optional[dict], m: dict):
@@ -361,6 +496,12 @@ class FrontierCog(commands.Cog):
                 push = self._op_rematch(cid, uid)
             elif name == 'lobby':
                 push = self._op_lobby(cid, uid)
+            elif name == 'disband':
+                push = self._op_disband(cid, uid)
+            elif name == 'add_bot':
+                push = self._op_add_bot(cid, uid)
+            elif name == 'remove_bot':
+                push = self._op_remove_bot(cid, uid)
             else:
                 await self._reply(ws, rid, error=f'不支援的操作：{name}')
                 return
@@ -376,6 +517,7 @@ class FrontierCog(commands.Cog):
         await self._reply(ws, rid, data=data)
         if push:
             await self._push_room(cid)
+            self._kick_bots(cid)
 
     # ── 各操作實作 ──
     def _op_create(self, gid: int, cid: int, uid: int, uname: str) -> bool:
@@ -429,11 +571,12 @@ class FrontierCog(commands.Cog):
         room['members'] = [m for m in room['members'] if m['uid'] != uid]
         if len(room['members']) == before:
             return False
-        if not room['members']:
+        humans = [m for m in room['members'] if not m.get('bot')]
+        if not humans:
             self._cancel_timer(cid)
             self.rooms.pop(cid, None)
         elif room['host'] == uid:
-            room['host'] = room['members'][0]['uid']
+            room['host'] = humans[0]['uid']
         self._save()
         return True
 
@@ -529,6 +672,52 @@ class FrontierCog(commands.Cog):
         self._cancel_timer(cid)
         room['game'] = None
         room['deadline'] = None
+        self._save()
+        return True
+
+    def _op_disband(self, cid: int, uid: int) -> bool:
+        room = self.rooms.get(cid)
+        if room is None:
+            return False
+        if room['host'] != uid:
+            raise FrontierError('只有房主可以解散牌桌')
+        self._cancel_timer(cid)
+        t = self._bot_tasks.pop(cid, None)
+        if t and not t.done():
+            t.cancel()
+        self._disbanded[cid] = (room['gid'], {m['uid'] for m in room['members'] if not m.get('bot')})
+        self.rooms.pop(cid, None)
+        self._save()
+        log.info(f'🤠 房間 {cid} 被房主 {uid} 解散')
+        return True
+
+    def _lobby_host_room(self, cid: int, uid: int) -> dict[str, Any]:
+        room = self.rooms.get(cid)
+        if room is None:
+            raise FrontierError('還沒有建立房間')
+        if room['host'] != uid:
+            raise FrontierError('只有房主可以加減電腦玩家')
+        if room.get('game') is not None and room['game'].phase != 'gameover':
+            raise FrontierError('牌局進行中不能加減電腦玩家')
+        return room
+
+    def _op_add_bot(self, cid: int, uid: int) -> bool:
+        room = self._lobby_host_room(cid, uid)
+        _, max_p = _player_bounds(_norm_options(room.get('options')))
+        if len(room['members']) >= max_p:
+            raise FrontierError(f'房間已滿（最多 {max_p} 人）')
+        used = {m['uid'] for m in room['members']}
+        n = next(i for i in range(1, BOT_UID_MAX) if i not in used)
+        room['members'].append({'uid': n, 'name': f'🤖電腦{n}', 'bot': True})
+        self._save()
+        return True
+
+    def _op_remove_bot(self, cid: int, uid: int) -> bool:
+        room = self._lobby_host_room(cid, uid)
+        bots = [m for m in room['members'] if m.get('bot')]
+        if not bots:
+            raise FrontierError('沒有電腦玩家')
+        room['members'].remove(bots[-1])
         self._save()
         return True
 

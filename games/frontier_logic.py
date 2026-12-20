@@ -37,7 +37,8 @@ from games.frontier_cards import (
 TIMEOUT_CHAR = 30
 TIMEOUT_PLAY = 90
 TIMEOUT_RESPOND = 20
-LOG_MAX = 30
+LOG_MAX = 40
+PLAY_ACTIONS = frozenset({'play_card', 'dodge', 'discard_bang', 'whiskey', 'counter', 'use_green'})
 
 # 非武器裝備（不可同名重複；含擴充綠色牌與新藍色牌）
 UNIQUE_EQUIPS = frozenset({
@@ -127,6 +128,8 @@ class Game:
         self.winner: Optional[str] = None    # 'law' | 'outlaw' | 'renegade' | 'solo' | None
         self.winner_uids: list[int] = []
         self.logs: list[str] = []
+        self.last_play: Optional[dict[str, Any]] = None
+        self.last_judge: Optional[dict[str, Any]] = None
 
         self.is_three_player = self.exp_frontier and n == 3
 
@@ -230,6 +233,8 @@ class Game:
             'winner': self.winner,
             'winner_uids': list(self.winner_uids),
             'logs': list(self.logs),
+            'last_play': copy.deepcopy(self.last_play),
+            'last_judge': copy.deepcopy(self.last_judge),
             'players': copy.deepcopy(self.players),
             'char_choices': copy.deepcopy(self.char_choices),
             'deck': list(self.deck),
@@ -265,6 +270,8 @@ class Game:
         g.winner = data.get('winner')
         g.winner_uids = [int(x) for x in data.get('winner_uids', [])]
         g.logs = list(data.get('logs', []))
+        g.last_play = data.get('last_play') if isinstance(data.get('last_play'), dict) else None
+        g.last_judge = data.get('last_judge') if isinstance(data.get('last_judge'), dict) else None
         g.players = copy.deepcopy(data['players'])
         for p in g.players:
             p.setdefault('new_greens', [])
@@ -685,6 +692,31 @@ class Game:
 
     # ── 單一入口：act / timeout ──
     def act(self, uid: int, action: dict[str, Any]) -> None:
+        cid = None
+        before = None
+        p = None
+        if isinstance(action, dict) and action.get('action') in PLAY_ACTIONS:
+            cid = _to_int(action.get('card_id'))
+            uv = _to_int(uid)
+            if cid in CARDS_BY_ID and uv is not None and self._has_player(uv):
+                p = self._player(uv)
+                zone = p['equips'] if action.get('action') == 'use_green' else p['hand']
+                before = cid in zone
+        self._act_inner(uid, action)
+        if p is not None and before:
+            zone = p['equips'] if action.get('action') == 'use_green' else p['hand']
+            if cid not in zone:
+                tuid = _to_int(action.get('target'))
+                tp = self._player(tuid) if tuid is not None and self._has_player(tuid) else None
+                seq = (self.last_play or {}).get('seq', 0) + 1
+                self.last_play = {
+                    'card_id': cid, 'by_uid': p['uid'], 'by_name': p['name'],
+                    'target_uid': tp['uid'] if tp and tp['uid'] != p['uid'] else None,
+                    'target_name': tp['name'] if tp and tp['uid'] != p['uid'] else None,
+                    'seq': seq,
+                }
+
+    def _act_inner(self, uid: int, action: dict[str, Any]) -> None:
         if not isinstance(action, dict):
             raise FrontierError('動作格式錯誤')
         if self.phase == 'gameover' or self.pending is None:
@@ -1262,8 +1294,31 @@ class Game:
             return
         self._finish_judge(judge_kind, uid, cid, extra)
 
+    def _record_judge(self, judge_kind: str, p: dict[str, Any], cid: int, ok: bool, text: str):
+        self.last_judge = {
+            'seq': (self.last_judge or {}).get('seq', 0) + 1,
+            'uid': p['uid'], 'name': p['name'], 'kind': judge_kind,
+            'card_id': cid, 'ok': ok, 'text': text,
+        }
+
     def _finish_judge(self, judge_kind: str, uid: int, cid: int, extra: dict[str, Any]):
         p = self._player(uid)
+        if judge_kind == 'keg':
+            if self._find_equip(p, 'keg') is not None:
+                if is_keg_boom(cid):
+                    self._record_judge('keg', p, cid, False, '火藥桶爆炸！扣 3 血')
+                else:
+                    self._record_judge('keg', p, cid, True, '火藥桶沒爆，傳給下一位')
+        elif judge_kind == 'jail':
+            if is_heart(cid):
+                self._record_judge('jail', p, cid, True, '牢房判定成功，照常行動')
+            else:
+                self._record_judge('jail', p, cid, False, '牢房判定失敗，跳過回合')
+        elif judge_kind == 'cover':
+            if is_heart(cid):
+                self._record_judge('cover', p, cid, True, '掩體判定成功，擋下攻擊')
+            else:
+                self._record_judge('cover', p, cid, False, '掩體判定失敗，要自己閃')
         if judge_kind == 'keg':
             keg_id = self._find_equip(p, 'keg')
             if keg_id is None:
@@ -2957,6 +3012,18 @@ class Game:
             'deck_count': len(self.deck),
             'discard_count': len(self.discard),
             'discard_top': card_to_dict(self.discard[-1]) if self.discard else None,
+            'last_play': ({
+                'card': card_to_dict(self.last_play['card_id']),
+                'by_uid': str(self.last_play['by_uid']), 'by_name': self.last_play['by_name'],
+                'target_uid': str(self.last_play['target_uid']) if self.last_play.get('target_uid') is not None else None,
+                'target_name': self.last_play.get('target_name'),
+                'seq': self.last_play['seq'],
+            } if self.last_play and self.last_play.get('card_id') in CARDS_BY_ID else None),
+            'last_judge': ({
+                'seq': self.last_judge['seq'], 'uid': str(self.last_judge['uid']), 'name': self.last_judge['name'],
+                'kind': self.last_judge['kind'], 'card': card_to_dict(self.last_judge['card_id']),
+                'ok': bool(self.last_judge['ok']), 'text': self.last_judge['text'],
+            } if self.last_judge and self.last_judge.get('card_id') in CARDS_BY_ID else None),
             'players': players_out,
             'my_hand': my_hand,
             'my_instant_greens': my_instant_greens,

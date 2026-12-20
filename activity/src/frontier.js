@@ -131,6 +131,7 @@ let state = null;
 let mockMode = false;
 let busy = false;
 let selectedCardId = null;     // 準備打出的手牌 id
+let zoomCardId = null;         // 放大檢視中的手牌 id（再點一次縮回）
 let selectedGreenId = null;    // 準備主動發動的綠色裝備 id
 let abilityMode = null;        // null | 'cycle_one' | 'peek_role'
 let zoneModal = null;          // {card, target, isLasso}
@@ -140,6 +141,22 @@ let miraPickState = null;      // {top: [], bottom: []}
 let owenPickState = null;      // {cardId}
 let lastEventSeq = 0;
 let eventFlash = false;
+let lastPlaySeen = null;
+let lastJudgeSeen = null;
+let market = null;             // {cards:[card], taken:{id:{uid,name}}, picker:{uid,name}, until} 市集挑牌追蹤
+const PLAYER_COLORS = ['#ff8a5c', '#5ab4ff', '#7cf0a0', '#ffd65a', '#d38cff', '#ff6fa8', '#5ee6e0', '#c8e66b'];
+let trailShow = null;          // {from, tos, kind, label, until} 出牌軌跡 3 秒
+const TRAIL_KIND = {
+  bang: 'atk', punch: 'atk', snipe: 'atk', boot_knife: 'atk',
+  duel: 'duel',
+  pilfer: 'take', disarm: 'take', heist: 'take', lasso: 'take',
+  jail: 'jail',
+  barrage: 'area', raid: 'area', brawl: 'area',
+  whiskey: 'help', moonshine: 'help', canteen: 'help', campfire: 'help',
+};
+let judgeShow = null;          // {j, until} 判定結果顯示 5 秒
+let lastPlayFresh = false;
+let logsOpen = typeof window !== 'undefined' ? window.innerWidth > 680 : true;
 let showRules = false;
 let errText = '';
 let errTimer = null;
@@ -254,6 +271,65 @@ function applyState(next) {
   if (g?.pending?.kind !== 'joe_pick') joePickState = null;
   if (g?.pending?.kind !== 'owen_give') owenPickState = null;
   if (g?.pending?.kind !== 'mira_scry') miraPickState = null;
+  // 市集：記錄每張牌被誰拿走(公開資訊)
+  if (g?.pending?.kind === 'market_pick' && g.pending.pool) {
+    const pool = g.pending.pool;
+    const ids = new Set(pool.map((c) => c.id));
+    if (!market || market.done || !pool.every((c) => market.cards.some((m) => m.id === c.id))) {
+      market = { cards: pool.slice(), taken: {}, picker: null, until: 0, done: false };
+    }
+    for (const c of market.cards) {
+      if (!ids.has(c.id) && !market.taken[c.id] && market.picker) market.taken[c.id] = market.picker;
+    }
+    market.picker = { uid: g.pending.uid, name: g.pending.name };
+  } else if (market && !market.done) {
+    // 市集結束：最後一位拿走的那張 + 剩下的進棄牌堆
+    const left = market.cards.filter((c) => !market.taken[c.id]);
+    if (left.length && market.picker) market.taken[left[0].id] = market.picker;
+    for (const c of left.slice(1)) market.taken[c.id] = { uid: null, name: '棄牌堆' };
+    market.done = true;
+    market.until = Date.now() + 5000;
+    setTimeout(() => { if (market && market.done && Date.now() >= market.until - 50) { market = null; render(); } }, 5050);
+  }
+  if (g?.last_judge && g.last_judge.seq !== lastJudgeSeen) {
+    if (lastJudgeSeen !== null) {
+      judgeShow = { j: g.last_judge, until: Date.now() + 5000 };
+      setTimeout(() => { if (judgeShow && Date.now() >= judgeShow.until - 50) { judgeShow = null; render(); } }, 5050);
+    }
+    lastJudgeSeen = g.last_judge.seq;
+  } else if (g && !g.last_judge && lastJudgeSeen === null) {
+    lastJudgeSeen = 0;
+  }
+  if (g?.last_play && g.last_play.seq !== lastPlaySeen) {
+    if (lastPlaySeen !== null) {
+      const lp = g.last_play;
+      const key = lp.card?.key;
+      let kind = TRAIL_KIND[key];
+      let tos = [];
+      if (kind === 'area') {
+        tos = g.players.filter((p) => p.alive && p.uid !== lp.by_uid).map((p) => p.uid);
+      } else if (lp.target_uid) {
+        tos = [lp.target_uid];
+        kind = kind || 'other';
+      }
+      if (tos.length) {
+        // 拿牌 / 拆牌：從紀錄找出拿走什麼、去了哪
+        let ret = null;
+        if (kind === 'take' && tos.length === 1) {
+          const toDiscard = key === 'disarm';
+          const line = (g.logs || []).slice(-8).reverse().find((l) => l.includes(lp.card.name) && l.includes(lp.by_name)) || '';
+          const m = line.match(/的 (.+?)[。！]?$/);
+          const what = m ? m[1] : (line.includes('手牌') ? '1 張手牌' : '1 張牌');
+          ret = { toDiscard, text: toDiscard ? `棄掉 ${lp.target_name} 的 ${what} → 棄牌堆` : `拿走 ${lp.target_name} 的 ${what} → ${lp.by_name} 的手牌` };
+        }
+        trailShow = { from: lp.by_uid, tos, kind, ret, label: `${lp.card.emoji || ''} ${lp.card.name}`, until: Date.now() + (ret ? 4000 : 3000), fresh: true };
+        setTimeout(() => { if (trailShow && Date.now() >= trailShow.until - 50) { trailShow = null; placeTrail(); } }, ret ? 4050 : 3050);
+      }
+    }
+    lastPlayFresh = lastPlaySeen !== null;
+    lastPlaySeen = g.last_play.seq;
+    setTimeout(() => { lastPlayFresh = false; }, 700);
+  }
   if (g && g.event_flip_seq && g.event_flip_seq !== lastEventSeq) {
     lastEventSeq = g.event_flip_seq;
     eventFlash = true;
@@ -292,6 +368,7 @@ function build() {
         <label id="fr-auto-wrap" class="fr-auto" hidden title="開啟後，被開火或掃射時手上有「閃身」會自動打出">
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
+        <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="房主解散牌桌（所有人回到未開房）">解散</button>
         <button id="fr-rules-btn" class="fr-hbtn" title="規則速查" aria-label="規則速查">？</button>
         <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
       </div>
@@ -315,6 +392,16 @@ function build() {
   fab.onclick = () => (panel.hidden ? open() : close());
   $('fr-close').onclick = close;
   $('fr-rules-btn').onclick = () => { showRules = !showRules; renderOverlay(); };
+  $('fr-disband').onclick = () => {
+    const b = $('fr-disband');
+    if (b.dataset.arm === '1') {
+      b.dataset.arm = ''; b.textContent = '解散';
+      run('disband');
+    } else {
+      b.dataset.arm = '1'; b.textContent = '確定解散？';
+      setTimeout(() => { if (b.dataset.arm === '1') { b.dataset.arm = ''; b.textContent = '解散'; } }, 3000);
+    }
+  };
   $('fr-auto-cb').onchange = (e) => { run('auto_dodge', { enabled: !!e.target.checked }); };
   panel.addEventListener('click', onPanelClick);
   panel.addEventListener('change', onPanelChange);
@@ -405,6 +492,18 @@ function equipChipHtml(eq, { clickable = false, usable = false, selected = false
   return `<span class="${cls}"${attrs} title="${esc(title)}">${ic}<span>${esc(eq.name)}${eq.range ? `(${eq.range})` : ''}${stateTag}</span></span>`;
 }
 
+// 桌面上的裝備小牌：放在座位朝桌心那一側，依座位角度旋轉(牌底朝向玩家)
+function tableEquipsHtml(p, th) {
+  const eqs = p.equips || [];
+  if (!eqs.length) return '';
+  const rad = th * Math.PI / 180;
+  const cards = eqs.map((eq) => {
+    const cls = `fr-tcard${eq.color === 'green' ? ' fr-tc-green' : ' fr-tc-blue'}${eq.key === 'jail' ? ' fr-tc-jail' : eq.key === 'keg' ? ' fr-tc-keg' : ''}${eq.ready === false ? ' fr-tc-off' : ''}`;
+    return `<span class="${cls}" title="${esc(`${p.name}：${eq.name}${eq.range ? `(射程${eq.range})` : ''}：${eq.desc}`)}">${artHtml(ART.cards[eq.key] || '', eq.emoji || '🃏', 'fr-tc-art')}<b>${esc(eq.name)}</b></span>`;
+  }).join('');
+  return `<div class="fr-tequips${p.is_me ? ' fr-tequips-me' : ''}" style="--cx:${Math.cos(rad).toFixed(3)};--cy:${Math.sin(rad).toFixed(3)};--rot:${(th - 90).toFixed(1)}deg">${cards}</div>`;
+}
+
 function hpDots(hp, maxHp) {
   const cap = Math.max(maxHp || 0, hp || 0);
   let s = '';
@@ -430,6 +529,8 @@ function render() {
 
   const g = state.game;
   autoWrap.hidden = !(g && state.status === 'playing' && g.players.some((p) => p.is_me));
+  const dis = $('fr-disband');
+  if (dis) dis.hidden = !(state.exists && (state.is_host || mockMode));
   if (g) $('fr-auto-cb').checked = !!g.auto_dodge;
 
   const nextMode = (state.status === 'none' || state.status === 'lobby') ? 'lobby'
@@ -438,7 +539,7 @@ function render() {
   const sameMode = nextMode === lastRenderMode;
   const saved = sameMode ? {
     bodyTop: body.scrollTop,
-    tableTop: body.querySelector('.fr-table-scroll')?.scrollTop ?? 0,
+    tableTop: body.querySelector('.fr-felt-area')?.scrollTop ?? 0,
     handLeft: body.querySelector('.fr-hand')?.scrollLeft ?? 0,
     logAtNewest: (() => {
       const ul = body.querySelector('.fr-logs ul');
@@ -462,7 +563,7 @@ function render() {
 
   if (saved) {
     body.scrollTop = saved.bodyTop;
-    const tblScroll = body.querySelector('.fr-table-scroll');
+    const tblScroll = body.querySelector('.fr-felt-area');
     if (tblScroll) tblScroll.scrollTop = saved.tableTop;
     const handEl = body.querySelector('.fr-hand');
     if (handEl) handEl.scrollLeft = saved.handLeft;
@@ -470,6 +571,8 @@ function render() {
     if (logEl) logEl.scrollTop = saved.logAtNewest ? 0 : saved.logTop;
   }
 
+  placeZoom();
+  placeTrail();
   renderOverlay();
   updateTimer();
   updateConnBadge();
@@ -483,7 +586,7 @@ function renderLobby(body) {
   const memberRows = members.length
     ? members.map((m, i) => `<div class="fr-lrow">
         <span class="fr-seat-no">#${i + 1}</span>
-        <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}</span>
+        <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}${m.bot ? ' <em>(隨便出牌)</em>' : ''}</span>
         ${m.uid === state.host ? '<span class="fr-badge fr-b-gold">房主</span>' : ''}
       </div>`).join('')
     : '<div class="fr-muted fr-empty">目前還沒有房間，按下方按鈕開一桌吧！</div>';
@@ -513,7 +616,10 @@ function renderLobby(body) {
     const startBtn = state.is_host
       ? `<button class="fr-btn fr-gold" data-op="start"${state.can_start ? '' : ' disabled'}>開始遊戲（${members.length}/${state.min_players}–${state.max_players}）</button>`
       : '';
-    actions = `${joinLeave}${startBtn}`;
+    const botBtns = state.is_host && state.status === 'lobby'
+      ? `<button class="fr-btn" data-op="add_bot"${members.length >= state.max_players ? ' disabled' : ''}>🤖 加電腦</button>${members.some((m) => m.bot) ? '<button class="fr-btn" data-op="remove_bot">🤖 減電腦</button>' : ''}`
+      : '';
+    actions = `${joinLeave}${botBtns}${startBtn}`;
   }
 
   body.innerHTML = `<div class="fr-lobby">
@@ -555,7 +661,15 @@ function getValidTargets(g) {
   return new Set(info.targets || []);
 }
 
-function playerSeatHtml(p, { isTarget = false, isThreeTarget = false } = {}) {
+function seatAngle(i, n) { return 90 + (i + 1) * 360 / (n + 1); }
+
+function seatPosStyle(i, n) {
+  // 自己在正下方(90°)，其他人依出牌順序順時針(畫面上往左)繞一圈
+  const th = (90 + (i + 1) * 360 / (n + 1)) * Math.PI / 180;
+  return `--cx:${Math.cos(th).toFixed(3)};--cy:${Math.sin(th).toFixed(3)}`;
+}
+
+function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, pos = '' } = {}) {
   const roleTag = roleBadgeHtml(p.role, p.role_name, p.role_emoji, { peeked: p.peeked });
   const charAv = p.char ? artHtml(ART.chars[p.char.key] || '', p.char.emoji, 'fr-char-av') : artHtml('', '？', 'fr-char-av');
   const charName = p.char ? esc(p.char.full_name) : '選角中…';
@@ -567,7 +681,7 @@ function playerSeatHtml(p, { isTarget = false, isThreeTarget = false } = {}) {
   const distTag = p.alive && p.distance != null ? `<span class="fr-dist" title="與你的距離">距離 ${p.distance}</span>` : '';
   const deadTag = p.alive ? '' : '<span class="fr-dead-tag">陣亡</span>';
   const targetA11y = isTarget ? ` role="button" tabindex="0" aria-label="${esc(`指定目標 ${p.name}`)}"` : '';
-  return `<div class="${cls}" data-target-uid="${esc(p.uid)}"${targetA11y}>
+  return `<div class="${cls}${pos.includes('--cy:-') ? ' fr-seat-up' : ''}" style="${pos}" data-target-uid="${esc(p.uid)}"${targetA11y}>
     <div class="fr-shead">
       ${charAv}
       <div class="fr-shead-txt">
@@ -583,6 +697,7 @@ function playerSeatHtml(p, { isTarget = false, isThreeTarget = false } = {}) {
     </div>
     ${equips ? `<div class="fr-eqs">${equips}</div>` : ''}
     ${isTarget ? '<div class="fr-tgt-hint">點擊指定</div>' : ''}
+    ${p.char ? `<div class="fr-seat-tip" role="tooltip"><b>${esc(p.char.full_name)}</b>（${p.char.hp ?? p.max_hp} 血）<span>${esc(p.char.desc)}</span></div>` : ''}
   </div>`;
 }
 
@@ -678,15 +793,12 @@ function renderTable(body, g) {
     statusBar = `<div class="fr-bar${isMine ? ' fr-bar-me' : ''}">${isMine ? `<b>${esc(text)}</b>` : esc(text)}</div>`;
   }
 
-  const discardHtml = g.discard_top
-    ? cardHtml(g.discard_top, { mini: true, playable: true })
-    : '<div class="fr-pile-empty">棄牌堆空</div>';
 
-  const logsHtml = (g.logs || []).slice(-12).reverse().map((l) => `<li>${esc(l)}</li>`).join('');
+  const logsHtml = (g.logs || []).slice(-40).reverse().map((l) => `<li>${esc(l)}</li>`).join('');
 
   const handHtml = (g.my_hand || []).map((c) => {
     const can = abilityMode === 'cycle_one' ? true : (isMyPlay && !abilityMode && !!playableMap[String(c.id)]?.playable);
-    const sel = selectedCardId === c.id;
+    const sel = selectedCardId === c.id || zoomCardId === c.id;
     return cardHtml(c, { playable: can, selected: sel, attrs: `data-card-id="${c.id}"` });
   }).join('');
 
@@ -731,34 +843,81 @@ function renderTable(body, g) {
       </div>
       ${me.char ? `<div class="fr-me-skill">${esc(me.char.desc)}</div>` : ''}
     </div>
-    ${playBtns}
   </div>` : '';
 
   const selfAsTarget = me && targets.has(me.uid);
 
-  body.innerHTML = `<div class="fr-table">
-    <div class="fr-table-scroll">
-      ${eventBar}
-      ${statusBar}
-      <div class="fr-ring" data-n="${others.length}">
-        ${others.map((p) => playerSeatHtml(p, { isTarget: targets.has(p.uid), isThreeTarget: g.is_three_player && p.uid === g.my_target_uid })).join('')}
-      </div>
-      <div class="fr-mid">
-        <div class="fr-piles">
-          <div class="fr-pile">
-            <div class="fr-deck-back">${artHtml(ART.back, '', 'fr-back-art')}<div class="fr-deck-cnt"><b>${g.deck_count}</b><small>牌堆</small></div></div>
-          </div>
-          <div class="fr-pile">${discardHtml}<small>棄牌 ${g.discard_count}</small></div>
-        </div>
-        <div class="fr-logs">
-          <div class="fr-logs-h">事件紀錄</div>
-          <ul>${logsHtml}</ul>
-        </div>
+  if (zoomCardId !== null && !(g.my_hand || []).some((c) => c.id === zoomCardId)) zoomCardId = null;
+  let zoomHtml = '';
+  if (zoomCardId !== null) {
+    const zc = g.my_hand.find((c) => c.id === zoomCardId);
+    const zi = isMyPlay ? playableMap[String(zc.id)] : null;
+    let foot;
+    if (!isMyPlay) foot = '<span class="fr-zoom-note">再點一次手牌縮回</span>';
+    else if (!zi?.playable) foot = `<span class="fr-zoom-note">${esc(zi?.reason || '這張牌現在不能打出')}</span>`;
+    else if (['none', 'self'].includes(zi.target_mode)) foot = `<button class="fr-btn fr-gold" data-zoom-play="${zc.id}">🃏 出牌</button>`;
+    else foot = '<span class="fr-zoom-note">👉 點選桌上高亮的玩家當目標</span>';
+    zoomHtml = `<div class="fr-zoom" data-zoom-for="${zc.id}">${cardHtml(zc, { playable: true, interactive: false })}<div class="fr-zoom-foot">${foot}</div></div>`;
+  }
+  let marketHtml = '';
+  if (market && (!market.done || Date.now() < market.until)) {
+    const colorOf = (uid) => {
+      const i = g.players.findIndex((p) => p.uid === uid);
+      return i < 0 ? '#9a8c78' : PLAYER_COLORS[i % PLAYER_COLORS.length];
+    };
+    marketHtml = `<div class="fr-market">
+      <b class="fr-market-h">🏪 市集${market.done ? '（結束）' : market.picker ? `・輪到 ${esc(market.picker.name)} 挑` : ''}</b>
+      <div class="fr-market-row">${market.cards.map((c) => {
+        const t = market.taken[c.id];
+        const col = t ? colorOf(t.uid) : '';
+        return `<div class="fr-mk-slot${t ? ' fr-mk-taken' : ''}"${t ? ` style="--pc:${col}"` : ''}>
+          ${cardHtml(c, { mini: true, playable: true, interactive: false })}
+          ${t ? `<span class="fr-mk-tag">→ ${esc(t.name)}</span>` : ''}
+        </div>`;
+      }).join('')}</div>
+    </div>`;
+  }
+  const lp = g.last_play;
+  const lpCaption = lp
+    ? `<b>${esc(lp.by_name)}</b>${lp.target_name ? ` → <b>${esc(lp.target_name)}</b>` : ''}：${esc(lp.card.name)}`
+    : '還沒有人出牌';
+  const centerCard = lp
+    ? `<div class="fr-lp-card${lastPlayFresh ? ' fr-lp-new' : ''}">${cardHtml(lp.card, { playable: true, interactive: false })}</div>`
+    : `<div class="fr-lp-card"><div class="fr-deck-back">${artHtml(ART.back, '', 'fr-back-art')}</div></div>`;
+
+  body.innerHTML = `<div class="fr-table fr-round">
+    <div class="fr-upper">
+    <div class="fr-logs${logsOpen ? '' : ' fr-logs-closed'}">
+      <button class="fr-logs-h" data-ui="toggle-logs" aria-expanded="${logsOpen}">📜 事件紀錄 <span>${logsOpen ? '▾' : '▸'}</span></button>
+      ${logsOpen ? `<ul>${logsHtml}</ul>` : ''}
+    </div>
+    <div class="fr-upper-main">
+    <div class="fr-topbars">${eventBar}${statusBar}${marketHtml}</div>
+    <div class="fr-felt-area">
+      <div class="fr-felt"></div>
+      ${others.map((p, i) => playerSeatHtml(p, { isTarget: targets.has(p.uid), isThreeTarget: g.is_three_player && p.uid === g.my_target_uid, pos: seatPosStyle(i, others.length) })).join('')}
+      ${others.map((p, i) => tableEquipsHtml(p, seatAngle(i, others.length))).join('')}
+      ${me ? tableEquipsHtml(me, 90) : ''}
+      ${judgeShow && Date.now() < judgeShow.until ? `<div class="fr-judge ${judgeShow.j.ok ? 'fr-judge-ok' : 'fr-judge-bad'}">
+        <div class="fr-judge-h">🎲 ${esc(judgeShow.j.name)} 的${({ jail: '牢房', keg: '火藥桶', cover: '掩體' })[judgeShow.j.kind] || ''}判定</div>
+        ${cardHtml(judgeShow.j.card, { playable: true, interactive: false })}
+        <div class="fr-judge-r">${judgeShow.j.ok ? '✅' : '❌'} ${esc(judgeShow.j.text)}</div>
+      </div>` : ''}
+      <div class="fr-center">
+        ${centerCard}
+        <div class="fr-lp-cap">${lpCaption}</div>
+        <div class="fr-center-piles"><span>🂠 牌堆 <b>${g.deck_count}</b></span><span>🗑️ 棄牌 <b>${g.discard_count}</b></span></div>
       </div>
     </div>
-    <div class="fr-bottom${selfAsTarget ? ' fr-target' : ''}"${selfAsTarget ? ` data-target-uid="${esc(me.uid)}" role="button" tabindex="0" aria-label="${esc(`指定自己 ${me.name}`)}"` : ''}>
-      ${selfRow}
-      <div class="fr-hand">${handHtml || '<span class="fr-muted fr-nohand">沒有手牌</span>'}</div>
+    </div>
+    </div>
+    ${zoomHtml}
+    <div class="fr-bottom-row">
+      <div class="fr-bottom${selfAsTarget ? ' fr-target' : ''}"${selfAsTarget ? ` data-target-uid="${esc(me.uid)}" role="button" tabindex="0" aria-label="${esc(`指定自己 ${me.name}`)}"` : ''}>
+        ${selfRow}
+        <div class="fr-hand">${handHtml || '<span class="fr-muted fr-nohand">沒有手牌</span>'}</div>
+        ${playBtns}
+      </div>
     </div>
   </div>`;
 }
@@ -799,6 +958,89 @@ function instantGreenBarHtml(p) {
   return `<div class="fr-ig-bar"><small>隨時可用綠色裝備：</small>${ig.map((c) =>
     `<button class="fr-btn fr-sm fr-green-btn" data-act='${JSON.stringify({ action: 'use_green', card_id: c.id })}'>${esc(c.emoji)} ${esc(c.name)}</button>`
   ).join('')}</div>`;
+}
+
+function seatElFor(uid) {
+  if (uid === state?.my_uid) return document.querySelector('#fr-body .fr-me-zone') || document.querySelector('#fr-body .fr-bottom');
+  return document.querySelector(`#fr-body .fr-seat[data-target-uid="${CSS.escape(String(uid))}"]`);
+}
+
+function placeTrail() {
+  let svg = document.getElementById('fr-trail');
+  if (!trailShow || Date.now() >= trailShow.until || !panel) { if (svg) svg.remove(); return; }
+  const a = seatElFor(trailShow.from);
+  if (!a) { if (svg) svg.remove(); return; }
+  const pr = panel.getBoundingClientRect();
+  const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2 - pr.left, r.top + r.height / 2 - pr.top]; };
+  const [x1, y1] = ctr(a);
+  const segs = trailShow.tos.map((u) => seatElFor(u)).filter(Boolean).map((el) => {
+    const [x2, y2] = ctr(el);
+    return { x2, y2, d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}` };
+  });
+  if (!segs.length) { if (svg) svg.remove(); return; }
+  let retSeg = null;
+  if (trailShow.ret && segs.length === 1) {
+    const dEl = trailShow.ret.toDiscard ? document.querySelector('#fr-body .fr-center-piles') : a;
+    if (dEl) {
+      const [dx, dy] = ctr(dEl);
+      const sx = segs[0].x2, sy = segs[0].y2;
+      // 往回的弧線，跟去程分開一點
+      const mx = (sx + dx) / 2 + (dy - sy) * 0.18, my = (sy + dy) / 2 - (dx - sx) * 0.18;
+      retSeg = { d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${dx.toFixed(1)} ${dy.toFixed(1)}`, dx, dy };
+    }
+  }
+  const lx = segs.length === 1 ? (x1 + segs[0].x2) / 2 : x1;
+  const ly = segs.length === 1 ? (y1 + segs[0].y2) / 2 : y1 - 46;
+  if (!svg || trailShow.fresh || svg.dataset.n !== String(segs.length)) {
+    if (svg) svg.remove();
+    trailShow.fresh = false;
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'fr-trail';
+    svg.dataset.n = String(segs.length);
+    svg.setAttribute('class', `fr-trail fr-trail-${trailShow.kind}${trailShow.ret ? ' fr-trail-hasret' : ''}`);
+    const help = trailShow.kind === 'help';
+    svg.innerHTML = segs.map((sg) => help
+      ? `<path class="fr-trail-line" d="${sg.d}"/>
+      <text class="fr-trail-heart" text-anchor="middle" dominant-baseline="middle">💚<animateMotion dur="1.2s" repeatCount="indefinite" path="${sg.d}"/></text>
+      <circle class="fr-trail-hit" r="16" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`
+      : `<path class="fr-trail-line" d="${sg.d}"/>
+      <circle class="fr-trail-bullet" r="6"><animateMotion dur="0.5s" repeatCount="indefinite" path="${sg.d}"/></circle>
+      <circle class="fr-trail-hit" r="16" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`).join('')
+      + `<text class="fr-trail-label" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(trailShow.label)}</text>`
+      + (retSeg ? `<path class="fr-trail-ret" d="${retSeg.d}"/>
+        <g class="fr-trail-card"><rect x="-11" y="-15" width="22" height="30" rx="3"/><animateMotion dur="1.1s" begin="0.7s" repeatCount="indefinite" path="${retSeg.d}"/></g>
+        <text class="fr-trail-label fr-trail-ret-label" x="${lx.toFixed(1)}" y="${(ly + 26).toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(trailShow.ret.text)}</text>` : '');
+    panel.appendChild(svg);
+  } else {
+    const lines = svg.querySelectorAll('.fr-trail-line');
+    const motions = svg.querySelectorAll('animateMotion');
+    const hits = svg.querySelectorAll('.fr-trail-hit');
+    segs.forEach((sg, i) => {
+      lines[i]?.setAttribute('d', sg.d);
+      motions[i]?.setAttribute('path', sg.d);
+      hits[i]?.setAttribute('cx', sg.x2.toFixed(1));
+      hits[i]?.setAttribute('cy', sg.y2.toFixed(1));
+    });
+    const lb = svg.querySelector('.fr-trail-label');
+    if (lb) { lb.setAttribute('x', lx.toFixed(1)); lb.setAttribute('y', ly.toFixed(1)); }
+  }
+}
+
+function placeZoom() {
+  const z = document.querySelector('#fr-body .fr-zoom');
+  if (!z) return;
+  const src = document.querySelector(`#fr-body .fr-hand [data-card-id="${z.dataset.zoomFor}"]`);
+  const host = document.querySelector('#fr-body .fr-table');
+  if (!src || !host) return;
+  const r = src.getBoundingClientRect();
+  const h = host.getBoundingClientRect();
+  const w = z.offsetWidth;
+  const cw = z.querySelector('.fr-card')?.offsetWidth || w;
+  // 放大的牌對齊原本那張的正上方，出牌按鈕凸在右邊
+  let left = r.left + r.width / 2 - cw / 2 - h.left;
+  left = Math.max(6, Math.min(h.width - w - 6, left));
+  z.style.left = `${left}px`;
+  z.style.bottom = `${h.bottom - r.top + 6}px`;
 }
 
 function renderOverlay() {
@@ -1065,6 +1307,7 @@ function onPanelClick(ev) {
     if (act === 'close-rules') { showRules = false; renderOverlay(); }
     else if (act === 'close-zone') { zoneModal = null; renderOverlay(); }
     else if (act === 'close-cost') { costModal = null; renderOverlay(); }
+    else if (act === 'toggle-logs') { logsOpen = !logsOpen; render(); }
     else if (act === 'cancel-sel') { selectedCardId = null; selectedGreenId = null; abilityMode = null; render(); }
     else if (act === 'toggle-ability') {
       const ab = uiBtn.dataset.ab;
@@ -1241,41 +1484,54 @@ function onPanelClick(ev) {
     }
   }
 
-  // 點選手牌
-  const cardEl = ev.target.closest('[data-card-id]');
-  if (cardEl && state?.game?.pending?.kind === 'play' && state.game.pending.for_me) {
+  // 打出放大中的牌（不需目標的牌）
+  const zoomPlay = ev.target.closest('[data-zoom-play]');
+  if (zoomPlay) {
+    const g = state?.game;
+    const cid = Number(zoomPlay.dataset.zoomPlay);
+    const card = g?.my_hand?.find((c) => c.id === cid);
+    const info = g?.pending?.playable?.[String(cid)];
+    if (card && info?.playable && g.pending.kind === 'play' && g.pending.for_me) {
+      zoomCardId = null; selectedCardId = null; selectedGreenId = null;
+      submitPlayAction(card, info, { action: 'play_card', card_id: cid });
+    }
+    return;
+  }
+
+  // 點選手牌：放大(往上 2 倍)，再點一次縮回；輪到自己時同時選取
+  const cardEl = ev.target.closest('.fr-hand [data-card-id]');
+  if (cardEl) {
     const cid = Number(cardEl.dataset.cardId);
-    if (abilityMode === 'cycle_one') {
+    const g = state?.game;
+    const myPlay = g?.pending?.kind === 'play' && g.pending.for_me;
+    if (myPlay && abilityMode === 'cycle_one') {
       abilityMode = null;
+      zoomCardId = null;
       run('act', { action: { action: 'ability', card_id: cid } });
       return;
     }
-    const g = state.game;
-    const card = g.my_hand.find((c) => c.id === cid);
-    const info = g.pending.playable?.[String(cid)];
-    if (!info || !info.playable || !card) {
-      showErr(info?.reason || '這張牌現在不能打出');
+    if (zoomCardId === cid) {
+      zoomCardId = null;
+      if (selectedCardId === cid) selectedCardId = null;
+      render();
       return;
     }
-    if (info.target_mode === 'none' || info.target_mode === 'self') {
-      selectedCardId = null;
-      selectedGreenId = null;
-      submitPlayAction(card, info, { action: 'play_card', card_id: cid });
-    } else {
-      selectedCardId = selectedCardId === cid ? null : cid;
-      selectedGreenId = null;
-      abilityMode = null;
-      render();
-    }
+    zoomCardId = cid;
+    selectedGreenId = null;
+    abilityMode = null;
+    const info = myPlay ? g.pending.playable?.[String(cid)] : null;
+    selectedCardId = (info?.playable && !['none', 'self'].includes(info.target_mode)) ? cid : null;
+    render();
     return;
   }
 
   // 點牌桌空白處 = 取消目前選取
   if (
-    (selectedCardId !== null || selectedGreenId !== null || abilityMode !== null) &&
+    (selectedCardId !== null || selectedGreenId !== null || abilityMode !== null || zoomCardId !== null) &&
     ev.target.closest('#fr-body') &&
-    !ev.target.closest('button, input, label, [data-card-id], [data-green-id], .fr-target')
+    !ev.target.closest('button, input, label, [data-card-id], [data-green-id], .fr-target, .fr-zoom')
   ) {
+    zoomCardId = null;
     selectedCardId = null;
     selectedGreenId = null;
     abilityMode = null;

@@ -1555,3 +1555,326 @@ html.pip .fr-fab, html.pip .fr-panel { display: none !important; }
     border-radius: 12px 12px 0 0; border-bottom: 0; background: rgba(16, 10, 6, .95); backdrop-filter: blur(8px);
     box-shadow: 0 -6px 18px rgba(0, 0, 0, .65); gap: 4px; }
 }
+
+/* ── 圓桌版面(2026-12-19)：其他玩家繞橢圓桌、中央顯示最後打出的牌、左下事件紀錄、手牌置中 ── */
+.fr-round { gap: 6px; }
+.fr-round .fr-topbars { flex: none; display: flex; flex-direction: column; gap: 5px; align-items: center; }
+.fr-round .fr-topbars > * { width: min(640px, 100%); }
+.fr-round .fr-felt-area { --sw: 176px; --sh: 104px; position: relative; flex: 1; min-height: 360px; overflow: auto; }
+.fr-round .fr-felt { position: absolute; left: calc(var(--sw) / 2 - 10px); right: calc(var(--sw) / 2 - 10px); top: calc(var(--sh) / 2 - 6px); bottom: calc(var(--sh) / 2 - 6px);
+  border-radius: 50%; background: radial-gradient(ellipse at 50% 45%, #3f6b3a 0%, #2c4f2a 60%, #1d3620 100%);
+  border: 10px solid #6b4021; box-shadow: inset 0 0 40px rgba(0, 0, 0, .55), 0 0 0 2px #a8743d, 0 8px 26px rgba(0, 0, 0, .5); }
+.fr-round .fr-seat { position: absolute; width: var(--sw); max-width: none; min-width: 0; flex: none; z-index: 2;
+  left: calc(50% + var(--cx) * (50% - var(--sw) / 2 - 2px)); top: calc(50% + var(--cy) * (50% - var(--sh) / 2 - 2px));
+  transform: translate(-50%, -50%); padding: 6px 8px; gap: 3px; background: rgba(20, 12, 7, .9); }
+.fr-round .fr-seat.fr-target:hover { transform: translate(-50%, calc(-50% - 2px)); }
+.fr-round .fr-seat .fr-char-av { width: 40px; height: 40px; font-size: 22px; }
+.fr-round .fr-seat .fr-pchar { font-size: 11px; }
+.fr-round .fr-seat .fr-smeta { gap: 5px; font-size: 11px; }
+.fr-round .fr-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+.fr-round .fr-center .fr-card { cursor: default; width: 124px; min-height: 168px; box-shadow: 0 6px 20px rgba(0, 0, 0, .6); }
+.fr-round .fr-lp-card .fr-deck-back { width: 96px; height: 132px; }
+.fr-round .fr-lp-new { animation: fr-lp-in .55s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes fr-lp-in { from { transform: translateY(60px) scale(.6) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.fr-round .fr-lp-cap { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #f6ebd6; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.fr-round .fr-lp-cap b { color: #ffd98a; }
+.fr-round .fr-center-piles { display: flex; gap: 10px; font-size: 11.5px; color: rgba(246, 235, 214, .8); }
+.fr-round .fr-center-piles b { color: #f8d994; }
+
+.fr-round .fr-bottom-row { flex: none; display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(0, 300px); gap: 10px; align-items: end; }
+.fr-round .fr-bottom-spacer { min-width: 0; }
+.fr-round .fr-bottom { min-width: 0; }
+.fr-round .fr-me-zone { justify-content: center; }
+.fr-round .fr-me-info { flex: 0 1 auto; align-items: center; text-align: center; }
+.fr-round .fr-me-top, .fr-round .fr-me-stats { justify-content: center; }
+.fr-round .fr-hand { justify-content: safe center; }
+.fr-round .fr-logs { height: 260px; max-height: none; padding: 6px 8px; }
+.fr-round .fr-logs.fr-logs-closed { height: auto; }
+.fr-round .fr-logs-h { all: unset; cursor: pointer; font-size: 12px; color: #e8b460; font-weight: 800; padding: 4px 2px; display: flex; justify-content: space-between; }
+.fr-round .fr-logs ul { flex: 1; font-size: 12.5px; }
+
+@media (max-width: 1000px) {
+  .fr-round .fr-bottom-row { grid-template-columns: minmax(0, 1fr); }
+  .fr-round .fr-bottom-spacer { display: none; }
+  .fr-round .fr-logs { order: 2; height: 150px; }
+  .fr-round .fr-logs.fr-logs-closed { height: auto; }
+}
+@media (max-width: 680px) {
+  .fr-round .fr-felt-area { --sw: 112px; --sh: 92px; min-height: 430px; }
+  .fr-round .fr-felt { border-width: 6px; }
+  .fr-round .fr-seat { padding: 4px 5px; }
+  .fr-round .fr-seat .fr-char-av { width: 26px; height: 26px; font-size: 15px; }
+  .fr-round .fr-seat .fr-pchar, .fr-round .fr-seat .fr-eqs, .fr-round .fr-seat .fr-rng { display: none; }
+  .fr-round .fr-seat .fr-sh b { font-size: 12px; }
+  .fr-round .fr-seat .fr-hp { width: 7px; height: 10px; }
+  .fr-round .fr-center .fr-card { width: 92px; min-height: 124px; }
+  .fr-round .fr-center .fr-c-desc { display: none; }
+  .fr-round .fr-lp-cap { font-size: 11.5px; max-width: 170px; }
+  .fr-round .fr-logs { height: 130px; }
+  .fr-round .fr-bottom { margin: 0 -8px; }
+}
+@media (prefers-reduced-motion: reduce) { .fr-round .fr-lp-new { animation: none; } }
+
+/* 卡牌放大(使用者：太小看不到) */
+.fr-round .fr-hand .fr-card { width: 132px; min-height: 186px; padding: 7px 8px; }
+.fr-round .fr-hand .fr-c-art { height: 96px; }
+.fr-round .fr-hand .fr-c-name { font-size: 14.5px; }
+.fr-round .fr-hand .fr-c-desc { font-size: 11px; display: block; }
+.fr-round .fr-center .fr-card { width: 172px; min-height: 240px; padding: 8px 9px; }
+.fr-round .fr-center .fr-c-art { height: 130px; }
+.fr-round .fr-center .fr-c-name { font-size: 17px; }
+.fr-round .fr-center .fr-c-desc { font-size: 12px; }
+.fr-round .fr-felt-area { min-height: 470px; }
+@media (max-width: 680px) {
+  .fr-round .fr-hand .fr-card { width: 104px; min-height: 150px; }
+  .fr-round .fr-hand .fr-c-art { height: 70px; }
+  .fr-round .fr-hand .fr-c-name { font-size: 13px; }
+  .fr-round .fr-hand .fr-c-desc { display: none; }
+  .fr-round .fr-center .fr-card { width: 120px; min-height: 168px; }
+  .fr-round .fr-center .fr-c-art { height: 86px; }
+  .fr-round .fr-center .fr-c-name { font-size: 14px; }
+  .fr-round .fr-center .fr-c-desc { display: none; }
+}
+
+/* 下方橫框：左邊自己的資訊、右邊整排大張手牌；解散鈕 */
+.fr-disband { background: rgba(150, 40, 30, .55); border-color: rgba(255, 130, 110, .6); color: #ffe0da; }
+.fr-disband[hidden] { display: none !important; }
+.fr-disband[data-arm="1"] { background: #b8322a; color: #fff; }
+.fr-round .fr-bottom-row { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+.fr-round .fr-bottom { flex-direction: row; align-items: stretch; gap: 12px; }
+.fr-round .fr-me-zone { flex: 0 0 250px; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px;
+  border-right: 1px solid rgba(232, 180, 96, .25); padding-right: 12px; }
+.fr-round .fr-me-info { align-items: flex-start; text-align: left; }
+.fr-round .fr-me-top, .fr-round .fr-me-stats { justify-content: flex-start; }
+.fr-round .fr-play-btns { justify-content: flex-start; flex-wrap: wrap; }
+.fr-round .fr-hand { flex: 1; min-width: 0; justify-content: flex-start; padding: 12px 4px 6px; }
+.fr-round .fr-hand .fr-card { width: 150px; min-height: 212px; }
+.fr-round .fr-hand .fr-c-art { height: 112px; }
+@media (max-width: 1000px) {
+  .fr-round .fr-bottom-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .fr-round .fr-bottom { flex-direction: column; gap: 4px; }
+  .fr-round .fr-me-zone { flex: none; border-right: 0; padding-right: 0; flex-direction: row; flex-wrap: wrap; }
+  .fr-round .fr-hand .fr-card { width: 108px; min-height: 156px; }
+  .fr-round .fr-hand .fr-c-art { height: 74px; }
+}
+
+/* 修：視窗矮時手牌被擠出畫面 → 桌面可縮、下方橫框永遠完整顯示 */
+.fr-round .fr-felt-area { min-height: 230px; }
+.fr-round .fr-bottom-row { align-items: stretch; }
+.fr-round .fr-logs { height: auto; min-height: 0; max-height: 250px; }
+.fr-round .fr-bottom { max-height: 250px; }
+@media (max-height: 820px) {
+  .fr-round .fr-felt-area { --sh: 92px; }
+  .fr-round .fr-hand .fr-card { width: 120px; min-height: 168px; }
+  .fr-round .fr-hand .fr-c-art { height: 78px; }
+  .fr-round .fr-hand .fr-c-desc { font-size: 10px; }
+  .fr-round .fr-center .fr-card { width: 132px; min-height: 180px; }
+  .fr-round .fr-center .fr-c-art { height: 92px; }
+  .fr-round .fr-center .fr-c-desc { display: none; }
+  .fr-round .fr-lp-card .fr-deck-back { width: 84px; height: 116px; }
+  .fr-round .fr-logs, .fr-round .fr-bottom { max-height: 215px; }
+  .fr-round .fr-me-skill { display: none; }
+}
+@media (max-width: 680px) {
+  .fr-round .fr-felt-area { min-height: 300px; }
+  .fr-round .fr-bottom, .fr-round .fr-logs { max-height: none; }
+}
+
+/* 點手牌放大：往上 2 倍、浮在牌桌上；不蓋住手牌列，旁邊的牌照樣能點 */
+.fr-round { position: relative; }
+.fr-zoom { position: absolute; z-index: 40; width: 290px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  animation: fr-zoom-in .16s ease-out; transform-origin: 50% 100%; filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .7)); }
+@keyframes fr-zoom-in { from { transform: scale(.55) translateY(30px); opacity: .3; } to { transform: none; opacity: 1; } }
+.fr-zoom .fr-card { width: 290px; min-height: 400px; padding: 12px 14px; gap: 6px; cursor: default; border-width: 3px; }
+.fr-zoom .fr-c-top { font-size: 18px; }
+.fr-zoom .fr-c-art { height: 230px; border-radius: 10px; }
+.fr-zoom .fr-art-card { font-size: 72px; }
+.fr-zoom .fr-c-name { font-size: 26px; }
+.fr-zoom .fr-c-desc { display: block; font-size: 15px; line-height: 1.45; opacity: .95; }
+.fr-zoom-foot { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.fr-zoom-note { font-size: 13px; padding: 5px 12px; border-radius: 999px; background: rgba(0, 0, 0, .7); color: #ffe9b8; text-align: center; }
+@media (max-height: 820px) {
+  .fr-zoom, .fr-zoom .fr-card { width: 240px; }
+  .fr-zoom .fr-card { min-height: 330px; }
+  .fr-zoom .fr-c-art { height: 175px; }
+  .fr-zoom .fr-c-name { font-size: 22px; }
+  .fr-zoom .fr-c-desc { font-size: 13.5px; }
+}
+@media (max-width: 680px) {
+  .fr-zoom, .fr-zoom .fr-card { width: 210px; }
+  .fr-zoom .fr-card { min-height: 290px; }
+  .fr-zoom .fr-c-art { height: 150px; }
+}
+@media (prefers-reduced-motion: reduce) { .fr-zoom { animation: none; } }
+
+/* 放大牌：出牌按鈕/提示放在牌的右邊(像大老二選牌) */
+.fr-zoom { width: auto; flex-direction: row; align-items: flex-end; gap: 10px; }
+.fr-zoom-foot { width: 150px; flex: none; justify-content: flex-start; padding-bottom: 8px; }
+.fr-zoom-foot .fr-btn { min-height: 64px; padding: 10px 18px; font-size: 17px; font-weight: 900; white-space: normal; line-height: 1.25;
+  box-shadow: 0 0 0 2px rgba(255, 214, 110, .55), 0 8px 20px rgba(0, 0, 0, .6); }
+.fr-zoom-note { text-align: left; }
+@media (max-width: 680px) {
+  .fr-zoom-foot { width: 110px; }
+  .fr-zoom-foot .fr-btn { font-size: 14px; min-height: 52px; padding: 8px 10px; }
+}
+
+/* 事件紀錄移到左上，下方整列給自己的 UI */
+.fr-round .fr-upper { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.fr-round .fr-upper-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.fr-round .fr-upper > .fr-logs { flex: 0 0 280px; align-self: flex-start; height: auto; max-height: 100%; }
+.fr-round .fr-upper > .fr-logs:not(.fr-logs-closed) { height: min(420px, 100%); }
+.fr-round .fr-bottom-row { grid-template-columns: minmax(0, 1fr); }
+.fr-round .fr-bottom { max-height: 260px; }
+@media (max-width: 1000px) {
+  .fr-round .fr-upper { flex-direction: column; }
+  .fr-round .fr-upper > .fr-logs { flex: none; align-self: stretch; }
+  .fr-round .fr-upper > .fr-logs:not(.fr-logs-closed) { height: 130px; }
+}
+
+/* 血量、身分放大；結束出牌放在手牌右邊 */
+.fr-round .fr-hp { width: 15px; height: 21px; border-radius: 7px 7px 3px 3px; }
+.fr-round .fr-hps { gap: 4px; }
+.fr-round .fr-role { font-size: 13.5px; padding: 3px 10px; }
+.fr-round .fr-role .fr-role-ic { width: 20px; height: 20px; }
+.fr-round .fr-seat { --sw: 196px; width: 196px; }
+.fr-round .fr-seat .fr-sh b { font-size: 15px; }
+.fr-round .fr-me-zone .fr-hp { width: 18px; height: 25px; }
+.fr-round .fr-me-zone .fr-role { font-size: 15px; padding: 4px 12px; }
+.fr-round .fr-me-top b { font-size: 17px; }
+.fr-round .fr-bottom > .fr-play-btns { flex: 0 0 auto; flex-direction: column; justify-content: center; gap: 8px; padding-left: 10px;
+  border-left: 1px solid rgba(232, 180, 96, .25); }
+.fr-round .fr-bottom > .fr-play-btns .fr-btn { min-height: 64px; min-width: 120px; font-size: 17px; font-weight: 900; }
+@media (max-width: 680px) {
+  .fr-round .fr-hp { width: 10px; height: 14px; }
+  .fr-round .fr-role { font-size: 11.5px; padding: 2px 7px; }
+  .fr-round .fr-seat { width: var(--sw); }
+  .fr-round .fr-bottom > .fr-play-btns { flex-direction: row; border-left: 0; padding-left: 0; justify-content: flex-end; }
+  .fr-round .fr-bottom > .fr-play-btns .fr-btn { min-height: 48px; font-size: 15px; }
+}
+@media (max-width: 680px) { .fr-round .fr-seat { --sw: 112px; width: 112px; } }
+
+/* 桌上的裝備小牌(跟著玩家、依座位方向旋轉) */
+.fr-round .fr-seat .fr-eqs { display: none; }
+.fr-round .fr-tequips { position: absolute; z-index: 2; display: flex; gap: 5px; pointer-events: auto;
+  left: calc(50% + var(--cx) * (50% - var(--sw) / 2 - 2px) - var(--cx) * (var(--sw) / 2 + 40px));
+  top: calc(50% + var(--cy) * (50% - var(--sh) / 2 - 2px) - var(--cy) * (var(--sh) / 2 + 42px));
+  transform: translate(-50%, -50%) rotate(var(--rot)); }
+.fr-round .fr-tequips-me { top: calc(100% - 52px); left: 50%; }
+.fr-round .fr-tcard { width: 46px; height: 64px; border-radius: 5px; padding: 2px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  background: linear-gradient(170deg, #fbf0d9 0%, #ecd6aa 100%); border: 2px solid #4f8fd0; box-shadow: 0 3px 8px rgba(0, 0, 0, .55); color: #2b1a0c; }
+.fr-round .fr-tc-green { border-color: #4fae5a; }
+.fr-round .fr-tc-jail { border-color: #9b5fcd; }
+.fr-round .fr-tc-keg { border-color: #dc4632; }
+.fr-round .fr-tc-off { filter: grayscale(.7) brightness(.8); }
+.fr-round .fr-tc-art { width: 100%; height: 42px; border-radius: 3px; overflow: hidden; font-size: 22px; }
+.fr-round .fr-tc-art img { width: 100%; height: 100%; object-fit: cover; }
+.fr-round .fr-tcard b { font-size: 8.5px; line-height: 1.05; text-align: center; white-space: nowrap; overflow: hidden; max-width: 100%; }
+@media (max-width: 680px) {
+  .fr-round .fr-tcard { width: 30px; height: 42px; padding: 1px; }
+  .fr-round .fr-tc-art { height: 28px; font-size: 15px; }
+  .fr-round .fr-tcard b { display: none; }
+  .fr-round .fr-tequips { left: calc(50% + var(--cx) * (50% - var(--sw) / 2 - 2px) - var(--cx) * (var(--sw) / 2 + 24px));
+    top: calc(50% + var(--cy) * (50% - var(--sh) / 2 - 2px) - var(--cy) * (var(--sh) / 2 + 26px)); }
+  .fr-round .fr-tequips-me { top: calc(100% - 34px); left: 50%; }
+}
+.fr-round .fr-tequips { --sw: 196px; }
+@media (max-width: 680px) { .fr-round .fr-tequips { --sw: 112px; } }
+
+/* 放大牌不擋點擊：牌本身穿透，可指定的目標座位浮在放大牌上面 */
+.fr-zoom { pointer-events: none; }
+.fr-zoom .fr-zoom-foot .fr-btn { pointer-events: auto; }
+.fr-round .fr-seat.fr-target { z-index: 50; }
+.fr-round .fr-seat:hover { z-index: 45; }
+
+/* 判定結果：桌面中央顯示 5 秒 */
+.fr-round .fr-judge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 18px; border-radius: 16px;
+  background: rgba(14, 9, 5, .92); border: 2px solid #e8b460; box-shadow: 0 12px 40px rgba(0, 0, 0, .75); animation: fr-judge-in .3s ease-out; }
+.fr-round .fr-judge-ok { border-color: #5fd06a; }
+.fr-round .fr-judge-bad { border-color: #ff5a4a; }
+.fr-round .fr-judge-h { font-size: 17px; font-weight: 900; color: #ffe2a6; }
+.fr-round .fr-judge .fr-card { width: 150px; min-height: 206px; cursor: default; }
+.fr-round .fr-judge .fr-c-art { height: 104px; }
+.fr-round .fr-judge .fr-c-top { font-size: 18px; }
+.fr-round .fr-judge-r { font-size: 18px; font-weight: 900; }
+.fr-round .fr-judge-ok .fr-judge-r { color: #8ff096; }
+.fr-round .fr-judge-bad .fr-judge-r { color: #ff9b8f; }
+@keyframes fr-judge-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fr-round .fr-judge { animation: none; } }
+@media (max-width: 680px) { .fr-round .fr-judge .fr-card { width: 110px; min-height: 150px; } .fr-round .fr-judge .fr-c-art { height: 70px; } .fr-round .fr-judge-h, .fr-round .fr-judge-r { font-size: 14px; } }
+
+/* 開火子彈軌跡(3 秒) */
+.fr-trail { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 70; pointer-events: none; overflow: visible; animation: fr-trail-fade 3s linear forwards; }
+.fr-trail-line { fill: none; stroke: url(#fr-tg); stroke: #ffb347; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 14 10;
+  filter: drop-shadow(0 0 6px rgba(255, 140, 50, .9)); animation: fr-trail-dash .5s linear infinite; }
+.fr-trail-duel .fr-trail-line { stroke: #ff5a8a; filter: drop-shadow(0 0 6px rgba(255, 70, 120, .9)); }
+.fr-trail-bullet { fill: #fff3c4; filter: drop-shadow(0 0 8px #ffb347); }
+.fr-trail-hit { fill: none; stroke: #ff5a2a; stroke-width: 4; animation: fr-trail-hit .6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes fr-trail-dash { to { stroke-dashoffset: -24; } }
+@keyframes fr-trail-hit { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes fr-trail-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fr-trail-line, .fr-trail-hit { animation: none; } }
+
+/* 出牌軌跡分類顏色 + 牌名標籤 */
+.fr-trail-label { font-size: 18px; font-weight: 900; fill: #fff4d6; stroke: rgba(10, 6, 3, .9); stroke-width: 5px; paint-order: stroke; }
+.fr-trail-duel .fr-trail-line { stroke: #ff5a8a; filter: drop-shadow(0 0 6px rgba(255, 70, 120, .9)); }
+.fr-trail-take .fr-trail-line { stroke: #5ab4ff; filter: drop-shadow(0 0 6px rgba(80, 170, 255, .9)); }
+.fr-trail-take .fr-trail-bullet { fill: #dff1ff; filter: drop-shadow(0 0 8px #5ab4ff); }
+.fr-trail-take .fr-trail-hit { stroke: #5ab4ff; }
+.fr-trail-jail .fr-trail-line { stroke: #b77cf0; filter: drop-shadow(0 0 6px rgba(180, 120, 240, .9)); }
+.fr-trail-jail .fr-trail-bullet { fill: #f0e0ff; filter: drop-shadow(0 0 8px #b77cf0); }
+.fr-trail-jail .fr-trail-hit { stroke: #b77cf0; }
+.fr-trail-area .fr-trail-line { stroke: #ff7a3a; stroke-width: 3; }
+.fr-trail-other .fr-trail-line { stroke: #ffd65a; filter: drop-shadow(0 0 6px rgba(255, 214, 90, .9)); }
+.fr-trail-other .fr-trail-hit { stroke: #ffd65a; }
+
+/* 拿牌去向：回程弧線 + 飛行的小牌 + 去向文字 */
+.fr-trail-ret { fill: none; stroke: #7cf0a0; stroke-width: 3; stroke-dasharray: 6 7; filter: drop-shadow(0 0 5px rgba(110, 240, 150, .8)); animation: fr-trail-dash .5s linear infinite; }
+.fr-trail-card rect { fill: #fbf0d9; stroke: #7cf0a0; stroke-width: 2.5; filter: drop-shadow(0 0 6px rgba(110, 240, 150, .9)); }
+.fr-trail-ret-label { font-size: 15px; fill: #c9ffd8; }
+.fr-trail.fr-trail-hasret { animation-duration: 4s; }
+
+/* 市集挑牌追蹤：每張牌被誰拿走，用該玩家的顏色標註 */
+.fr-round .fr-topbars > .fr-market { width: auto; max-width: 100%; }
+.fr-market { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 12px;
+  background: rgba(10, 6, 3, .8); border: 1.5px solid rgba(232, 180, 96, .45); }
+.fr-market-h { font-size: 13px; color: #ffe2a6; }
+.fr-market-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.fr-mk-slot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.fr-mk-slot .fr-card { cursor: default; }
+.fr-mk-taken .fr-card { opacity: .55; box-shadow: 0 0 0 3px var(--pc), 0 0 12px var(--pc); border-color: var(--pc); }
+.fr-mk-tag { font-size: 12px; font-weight: 900; padding: 1px 8px; border-radius: 999px; background: var(--pc); color: #1a0f06; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+
+/* 幫別人(威士忌等)：柔和的綠色實線 + 飄過去的愛心，不用開火的虛線子彈 */
+.fr-trail-help .fr-trail-line { stroke: #6fe39a; stroke-width: 5; stroke-dasharray: none; stroke-opacity: .7; animation: none;
+  filter: drop-shadow(0 0 8px rgba(110, 230, 150, .85)); }
+.fr-trail-help .fr-trail-heart { font-size: 22px; }
+.fr-trail-help .fr-trail-hit { stroke: #6fe39a; animation-duration: 1.2s; }
+
+/* 中央牌一定顯示效果說明(矮螢幕縮插圖、不藏文字) */
+.fr-round .fr-center .fr-c-desc { display: block !important; font-size: 12px; line-height: 1.35; }
+@media (max-height: 820px) {
+  .fr-round .fr-center .fr-card { width: 150px; min-height: 0; }
+  .fr-round .fr-center .fr-c-art { height: 70px; }
+  .fr-round .fr-center .fr-c-name { font-size: 15px; }
+  .fr-round .fr-center .fr-c-desc { font-size: 11.5px; }
+}
+@media (max-width: 680px) {
+  .fr-round .fr-center .fr-card { width: 128px; min-height: 0; }
+  .fr-round .fr-center .fr-c-art { height: 56px; }
+  .fr-round .fr-center .fr-c-desc { font-size: 10.5px; }
+}
+
+/* 滑鼠移到玩家身上：顯示角色被動技能(往桌心方向彈出) */
+.fr-seat-tip { display: none; position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); z-index: 80;
+  width: 240px; padding: 8px 11px; border-radius: 10px; background: rgba(12, 8, 4, .96); border: 1.5px solid #e8b460;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .7); font-size: 13px; line-height: 1.45; color: #f6ebd6; pointer-events: none; text-align: left; }
+.fr-seat-tip b { color: #ffd98a; }
+.fr-seat-tip span { display: block; margin-top: 3px; }
+.fr-seat.fr-seat-up .fr-seat-tip { bottom: auto; top: calc(100% + 8px); }
+.fr-seat:hover .fr-seat-tip, .fr-seat:focus-within .fr-seat-tip { display: block; }
+.fr-round .fr-seat:hover { z-index: 60; }
+@media (hover: none) { .fr-seat:hover .fr-seat-tip { display: none; } }

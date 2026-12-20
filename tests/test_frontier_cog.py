@@ -89,6 +89,7 @@ def _put_in_voice(bot: FakeBot, uid: int, cid: int = CID):
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(frontier_mod, 'DATA_FILE', str(tmp_path / 'frontier.json'))
+    monkeypatch.setattr(frontier_mod, 'STATS_FILE', str(tmp_path / 'frontier_stats.json'))
     act = FakeAct()
     bot = FakeBot(act)
     cog = FrontierCog(bot)
@@ -304,6 +305,7 @@ def test_corrupt_save_file_is_renamed_and_cog_loads(tmp_path, monkeypatch):
     bad_file = tmp_path / 'frontier.json'
     bad_file.write_text('{broken json!!!', encoding='utf-8')
     monkeypatch.setattr(frontier_mod, 'DATA_FILE', str(bad_file))
+    monkeypatch.setattr(frontier_mod, 'STATS_FILE', str(tmp_path / 'frontier_stats.json'))
 
     cog = FrontierCog(FakeBot(FakeAct()))
     assert cog.rooms == {}
@@ -340,3 +342,32 @@ def test_set_options_three_and_eight_player_and_rematch_keeps_options(env):
     cog._save()
     rm = _call(cog, _sess(1, 'H'), 'rematch')['data']
     assert rm['game']['options'] == {'exp_frontier': True, 'exp_events': True}
+
+
+def test_stats_recorded_once_per_game(env):
+    bot, act, cog = env
+    from games.frontier_logic import Game
+    players = [(1001, 'A'), (1002, 'B'), (1003, 'C'), (5, '🤖電腦5')]
+    game = Game(players)
+    keys = list(frontier_mod.CHARS_BY_KEY)
+    for p in game.players:
+        p['char'] = {1001: keys[0], 1002: keys[1]}.get(p['uid'])
+    game.phase = 'gameover'
+    game.winner_uids = [1001]
+    cog.rooms[CID] = {'cid': CID, 'gid': GID, 'host': 1001,
+                      'members': [{'uid': u, 'name': n, **({'bot': True} if u < 1000 else {})} for u, n in players],
+                      'options': {'exp_frontier': False, 'exp_events': False}, 'game': game, 'deadline': None}
+    cog._save()
+    cog._save()
+    assert cog.stats['1001']['games'] == 1 and cog.stats['1001']['wins'] == 1
+    assert cog.stats['1002']['games'] == 1 and cog.stats['1002']['wins'] == 0
+    assert '5' not in cog.stats
+    v = cog._room_view(CID, 1001)
+    a = next(m for m in v['members'] if m['uid'] == '1001')
+    assert a['stats']['rate'] == 100
+    assert a['stats']['top_char']['name'] == frontier_mod.CHARS_BY_KEY[keys[0]].full_name
+    assert next(m for m in v['members'] if m['uid'] == '5')['stats'] is None
+    # 重新讀檔不會重算
+    cog2 = FrontierCog(bot)
+    cog2._save()
+    assert cog2.stats['1001']['games'] == 1

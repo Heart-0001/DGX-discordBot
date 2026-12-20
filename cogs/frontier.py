@@ -18,11 +18,13 @@ from typing import Any, Optional
 from discord.ext import commands
 
 from games.frontier_ai import choose_action as ai_choose_action
+from games.frontier_cards import CHARS_BY_KEY
 from games.frontier_logic import FrontierError, Game
 
 log = logging.getLogger(__name__)
 
 DATA_FILE = os.path.join('data', 'frontier.json')
+STATS_FILE = os.path.join('data', 'frontier_stats.json')   # 每人勝敗與角色紀錄
 MIN_PLAYERS = 4
 MAX_PLAYERS = 7
 EXP_MIN_PLAYERS = 3
@@ -58,6 +60,7 @@ class FrontierCog(commands.Cog):
         self.rooms: dict[int, dict[str, Any]] = {}      # cid → room dict
         self._timers: dict[int, asyncio.Task] = {}      # cid → timeout task
         self._bot_tasks: dict[int, asyncio.Task] = {}   # cid → 電腦玩家行動 task
+        self.stats: dict[str, Any] = self._load_stats()
         self._play_seen: dict[int, int] = {}            # cid → 電腦已看過的 last_play seq
         self._judge_seen: dict[int, int] = {}           # cid → 已讓人看過的判定 seq
         self._disbanded: dict[int, tuple[int, set[int]]] = {}  # cid → (gid, 原成員) 解散後推一次空狀態
@@ -126,6 +129,7 @@ class FrontierCog(commands.Cog):
                     'options': _norm_options(v.get('options')),
                     'game': game,
                     'deadline': float(v['deadline']) if v.get('deadline') is not None else None,
+                    'stats_done': bool(v.get('stats_done', game is not None and game.phase == 'gameover')),
                 }
             except Exception as e:
                 had_bad = True
@@ -134,7 +138,76 @@ class FrontierCog(commands.Cog):
             self._backup_bad_file()
         self.rooms = loaded
 
+    # ── 戰績（勝敗場、角色） ──
+    def _load_stats(self) -> dict[str, Any]:
+        try:
+            with open(STATS_FILE, encoding='utf-8') as f:
+                raw = json.load(f)
+            return raw if isinstance(raw, dict) else {}
+        except FileNotFoundError:
+            return {}
+        except Exception as e:
+            log.warning(f'🤠 讀取戰績失敗: {e!r}')
+            return {}
+
+    def _write_stats(self):
+        parent = os.path.dirname(STATS_FILE)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp = STATS_FILE + '.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(self.stats, f, ensure_ascii=False)
+            os.replace(tmp, STATS_FILE)
+        except OSError as e:
+            log.warning(f'🤠 戰績存檔失敗: {e!r}')
+
+    def _record_stats(self) -> bool:
+        changed = False
+        for room in self.rooms.values():
+            game: Optional[Game] = room.get('game')
+            if game is None or game.phase != 'gameover' or room.get('stats_done'):
+                continue
+            room['stats_done'] = True
+            winners = set(game.winner_uids or [])
+            for p in game.players:
+                uid = p['uid']
+                if _is_bot_uid(uid):
+                    continue
+                st = self.stats.setdefault(str(uid), {'name': '', 'games': 0, 'wins': 0, 'chars': {}})
+                st['name'] = p.get('name') or st.get('name', '')
+                win = uid in winners
+                st['games'] = st.get('games', 0) + 1
+                st['wins'] = st.get('wins', 0) + (1 if win else 0)
+                if p.get('char'):
+                    c = st.setdefault('chars', {}).setdefault(p['char'], [0, 0])
+                    c[0] += 1
+                    c[1] += 1 if win else 0
+            changed = True
+        if changed:
+            self._write_stats()
+        return changed
+
+    def _stats_view(self, uid: int) -> dict[str, Any]:
+        st = self.stats.get(str(uid))
+        if not st or not st.get('games'):
+            return {'games': 0, 'wins': 0, 'rate': None, 'best_char': None, 'top_char': None}
+        chars = [(k, v[0], v[1]) for k, v in (st.get('chars') or {}).items()
+                 if k in CHARS_BY_KEY and v[0] > 0]
+        best = max(chars, key=lambda c: (c[2] / c[1], c[1]), default=None)
+        top = max(chars, key=lambda c: (c[1], c[2]), default=None)
+        wins = st.get('wins', 0)
+        return {
+            'games': st['games'],
+            'wins': wins,
+            'rate': round(wins * 100 / st['games']),
+            'best_char': {'name': CHARS_BY_KEY[best[0]].full_name, 'games': best[1], 'wins': best[2],
+                          'rate': round(best[2] * 100 / best[1])} if best else None,
+            'top_char': {'name': CHARS_BY_KEY[top[0]].full_name, 'games': top[1]} if top else None,
+        }
+
     def _save(self):
+        self._record_stats()
         parent = os.path.dirname(DATA_FILE)
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -148,6 +221,7 @@ class FrontierCog(commands.Cog):
                 'options': _norm_options(room.get('options')),
                 'game': game.to_dict() if game else None,
                 'deadline': room.get('deadline'),
+                'stats_done': bool(room.get('stats_done')),
             }
         tmp = DATA_FILE + '.tmp'
         try:
@@ -220,7 +294,8 @@ class FrontierCog(commands.Cog):
             'logged_in': logged_in,
             'my_uid': str(viewer_uid) if viewer_uid is not None else None,
             'host': str(room['host']) if room['host'] is not None else None,
-            'members': [{'uid': str(m['uid']), 'name': m['name'], 'bot': bool(m.get('bot'))} for m in room['members']],
+            'members': [{'uid': str(m['uid']), 'name': m['name'], 'bot': bool(m.get('bot')),
+                         'stats': None if m.get('bot') else self._stats_view(m['uid'])} for m in room['members']],
             'options': opts,
             'joined': joined,
             'is_host': is_host,
@@ -615,6 +690,7 @@ class FrontierCog(commands.Cog):
         players = [(m['uid'], m['name']) for m in room['members']]
         game = Game(players, exp_frontier=opts['exp_frontier'], exp_events=opts['exp_events'])
         room['game'] = game
+        room['stats_done'] = False
         self._update_deadline(room)
         self._save()
         self._schedule_timeout(cid)
@@ -656,6 +732,7 @@ class FrontierCog(commands.Cog):
             raise FrontierError(f'需要 {min_p}–{max_p} 人才能再來一局（目前 {len(room["members"])} 人）')
         players = [(m['uid'], m['name']) for m in room['members']]
         room['game'] = Game(players, exp_frontier=opts['exp_frontier'], exp_events=opts['exp_events'])
+        room['stats_done'] = False
         self._update_deadline(room)
         self._save()
         self._schedule_timeout(cid)

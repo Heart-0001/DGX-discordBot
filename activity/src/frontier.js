@@ -578,6 +578,15 @@ function render() {
   updateConnBadge();
 }
 
+function statsHtml(m) {
+  const st = m.stats;
+  if (!st) return '';
+  if (!st.games) return '<div class="fr-lstats fr-muted">還沒有戰績</div>';
+  const best = st.best_char ? `<span>🏆 勝率最高：<b>${esc(st.best_char.name)}</b> ${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</span>` : '';
+  const top = st.top_char ? `<span>🎭 最常玩：<b>${esc(st.top_char.name)}</b> ${st.top_char.games} 場</span>` : '';
+  return `<div class="fr-lstats"><span>📊 <b>${st.wins}</b> 勝 <b>${st.games - st.wins}</b> 敗　勝率 <b>${st.rate}%</b></span>${best}${top}</div>`;
+}
+
 function renderLobby(body) {
   const loggedIn = state.logged_in || mockMode;
   const members = state.members || [];
@@ -588,7 +597,7 @@ function renderLobby(body) {
         <span class="fr-seat-no">#${i + 1}</span>
         <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}${m.bot ? ' <em>(隨便出牌)</em>' : ''}</span>
         ${m.uid === state.host ? '<span class="fr-badge fr-b-gold">房主</span>' : ''}
-      </div>`).join('')
+      </div>${statsHtml(m)}`).join('')
     : '<div class="fr-muted fr-empty">目前還沒有房間，按下方按鈕開一桌吧！</div>';
 
   const canEditOpts = state.status === 'lobby' && (state.is_host || mockMode);

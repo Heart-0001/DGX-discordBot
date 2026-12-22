@@ -2,7 +2,7 @@
   "name": "discordbot-lyrics-activity",
   "private": true,
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=dist/main.js && cp src/index.html src/style.css dist/ && rm -rf dist/frontier_art && cp -r src/frontier_art dist/frontier_art && V=$(date +%s) && sed -i \"s/main.js\\\"/main.js?v=$V\\\"/; s/style.css\\\"/style.css?v=$V\\\"/\" dist/index.html"
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=dist/main.js && cp src/index.html src/style.css src/boards.css dist/ && rm -rf dist/frontier_art dist/board_art && cp -r src/frontier_art src/board_art dist/ && V=$(date +%s) && sed -i \"s/main.js\\\"/main.js?v=$V\\\"/; s/style.css\\\"/style.css?v=$V\\\"/; s/boards.css\\\"/boards.css?v=$V\\\"/\" dist/index.html"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0"

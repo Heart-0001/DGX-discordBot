@@ -3,6 +3,7 @@
 // ?mode=frontier&mock=1（可加 &exp=1）時改走 frontier_mock.js。
 
 import { sendFrontier, onFrontier } from './live.js';
+import { openRules } from './board_rules.js';
 import { mockFrontier, setMockFrontierPush } from './frontier_mock.js';
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +158,6 @@ const TRAIL_KIND = {
 let judgeShow = null;          // {j, until} 判定結果顯示 5 秒
 let lastPlayFresh = false;
 let logsOpen = typeof window !== 'undefined' ? window.innerWidth > 680 : true;
-let showRules = false;
 let errText = '';
 let errTimer = null;
 let tickTimer = null;
@@ -350,7 +350,7 @@ function build() {
   fab = document.createElement('button');
   fab.id = 'fr-fab';
   fab.className = 'fr-fab';
-  fab.title = '荒野槍聲（西部身分卡牌桌遊）';
+  fab.title = '桌遊：霧港議會、暮影王庭、荒野槍聲';
   fab.innerHTML = '🤠 桌遊';
   document.body.appendChild(fab);
 
@@ -369,7 +369,7 @@ function build() {
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
         <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="房主解散牌桌（所有人回到未開房）">解散</button>
-        <button id="fr-rules-btn" class="fr-hbtn" title="規則速查" aria-label="規則速查">？</button>
+        <button id="fr-rules-btn" class="fr-btn fr-sm" title="完整規則">📖 規則</button>
         <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
       </div>
     </header>
@@ -391,7 +391,7 @@ function build() {
 
   fab.onclick = () => (panel.hidden ? open() : close());
   $('fr-close').onclick = close;
-  $('fr-rules-btn').onclick = () => { showRules = !showRules; renderOverlay(); };
+  $('fr-rules-btn').onclick = () => openRules('frontier');
   $('fr-disband').onclick = () => {
     const b = $('fr-disband');
     if (b.dataset.arm === '1') {
@@ -1061,25 +1061,6 @@ function renderOverlay() {
   const ov = $('fr-overlay');
   if (!ov) return;
 
-  if (showRules) {
-    ov.hidden = false;
-    ov.innerHTML = `<div class="fr-modal">
-      <h3>🤠 荒野槍聲・規則速查</h3>
-      <ul class="fr-rules">
-        <li><b>基本身分（4–7 人）</b>：警長公開且 +1 血，消滅歹徒與叛徒獲勝；副警長協助警長；歹徒消滅警長（除非場上只剩 1 名叛徒）；叛徒須最後單挑贏警長。</li>
-        <li><b>邊城擴充（3／8 人）</b>：8 人局有 2 名彼此敵對的叛徒（只有最後唯一存活的那位叛徒贏）。3 人局身分全公開，副警長→叛徒、歹徒→副警長、叛徒→歹徒，親手殺死目標即勝；目標被他人殺死則改為最後存活者勝。</li>
-        <li><b>距離與判定</b>：環形較短步數（只算活人）；快馬／地窖 +1、望遠鏡／狙擊架 -1、煙霧彈 +2，最低 1。回合開始先判火藥桶（黑桃 2–9 爆 3 血），再判牢房（非紅心跳過）。</li>
-        <li><b>💰 成本牌</b>：遠距狙擊、烈酒、突擊搶劫、大亂鬥需額外棄 1 張手牌才能打出（商人費茲免成本）。</li>
-        <li><b>綠色延遲裝備</b>：放下後從<b>下一回合開始</b>可棄掉發動（老兵漢克當回合可用）；水壺與煙霧彈隨時可用（含回應／瀕死）。</li>
-        <li><b>事件牌堆</b>：第 2 輪起每輪由警長（3 人局副警長）回合開始翻開 1 張影響全場，最後固定為「最後的黃昏」（每回合開始扣 1 血）。</li>
-        <li><b>逆風</b>：改為逆時針輪流行動，群體效果（掃射／馬賊突襲／大亂鬥／市集／營火）的結算順序也反過來。</li>
-        <li><b>大霧</b>：不能指定距離大於 1 的目標（含無視距離的牌，也限制修女瑪莎把威士忌給距離大於 1 的人）。</li>
-      </ul>
-      <div class="fr-mbtns"><button class="fr-btn fr-primary" data-ui="close-rules">知道了</button></div>
-    </div>`;
-    return;
-  }
-
   const modalTimerHead = '<div class="fr-modal-head"><span id="fr-modal-timer" class="fr-timer fr-modal-timer" hidden></span></div>';
 
   if (costModal) {
@@ -1260,9 +1241,7 @@ function renderOverlay() {
 function onKeyDown(ev) {
   if (!panel || panel.hidden) return;
   if (ev.key === 'Escape') {
-    if (showRules) {
-      showRules = false; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
-    } else if (costModal) {
+    if (costModal) {
       costModal = null; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
     } else if (zoneModal) {
       zoneModal = null; renderOverlay(); ev.preventDefault(); ev.stopPropagation();
@@ -1303,8 +1282,7 @@ function onPanelChange(ev) {
 function onPanelClick(ev) {
   // 點擊選區 / 成本 / 規則彈窗背景遮罩 = 關閉；必須回應的彈窗不可關閉
   if (ev.target === $('fr-overlay')) {
-    if (showRules) { showRules = false; renderOverlay(); }
-    else if (costModal) { costModal = null; renderOverlay(); }
+    if (costModal) { costModal = null; renderOverlay(); }
     else if (zoneModal) { zoneModal = null; renderOverlay(); }
     return;
   }
@@ -1318,8 +1296,7 @@ function onPanelClick(ev) {
   const uiBtn = ev.target.closest('[data-ui]');
   if (uiBtn) {
     const act = uiBtn.dataset.ui;
-    if (act === 'close-rules') { showRules = false; renderOverlay(); }
-    else if (act === 'close-zone') { zoneModal = null; renderOverlay(); }
+    if (act === 'close-zone') { zoneModal = null; renderOverlay(); }
     else if (act === 'close-cost') { costModal = null; renderOverlay(); }
     else if (act === 'toggle-logs') { logsOpen = !logsOpen; render(); }
     else if (act === 'cancel-sel') { selectedCardId = null; selectedGreenId = null; abilityMode = null; render(); }
@@ -1551,6 +1528,14 @@ function onPanelClick(ev) {
     abilityMode = null;
     render();
   }
+}
+
+// ── 給桌遊選單(boards.js)用 ──
+export const openFrontier = () => open();
+export function setFrontierFab(onClick) { fab.onclick = onClick; return fab; }
+export function frontierBrief() {
+  const st = state?.status || 'none';
+  return { status: st === 'gameover' ? 'lobby' : st, n: state?.members?.length || 0 };
 }
 
 export function initFrontier(autoOpen = false, useMock = false) {

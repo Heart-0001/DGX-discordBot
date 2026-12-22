@@ -5,6 +5,7 @@ import { login, startLive } from './live.js';
 import { initFun } from './fun.js';
 import { initElection, setElectionLinkOpener } from './election.js';
 import { initFrontier } from './frontier.js';
+import { initBoards } from './boards.js';
 
 // 機器人量到的位置 = 已送出的音框。實測(2026-10-08)歌詞要比這個位置早 0.25 秒亮才對得上耳朵，
 // 所以預設提前 0.25 秒；使用者可用右下角 ± 再微調(存在 localStorage)。
@@ -298,6 +299,7 @@ async function main() {
   updatePip();
   initElection(params.get('mode') === 'election');
   initFrontier(params.get('mode') === 'frontier', params.has('mock'));
+  initBoards(params.get('mode') || '');
   // initFun();   // 活動暫停(2026-11-25)：不顯示活動按鈕/面板
   if (params.has('frame_id')) {
     // 在 Discord 裡：完成 SDK 握手，guild 從 SDK 拿

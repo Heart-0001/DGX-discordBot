@@ -44,6 +44,28 @@ function frReply(m) {
   if (m.ok) p.resolve(m.data); else p.reject(new Error(m.error || '操作失敗'));
 }
 
+// ── 霧港議會 / 暮影王庭(boards.js) ──
+const bdHandlers = { push: null, ready: null };
+const bdPending = new Map();    // id → {resolve, reject, timer}
+let bdSeq = 0;
+export function onBoard(h) { Object.assign(bdHandlers, h); }
+export function sendBoard(game, op, args = {}) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(Object.assign(new Error('還沒連上伺服器，稍後再試'), { offline: true }));
+  const id = ++bdSeq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { bdPending.delete(id); reject(new Error('伺服器沒有回應，請再試一次')); }, 15000);
+    bdPending.set(id, { resolve, reject, timer });
+    ws.send(JSON.stringify({ ...args, type: 'board', id, game, op }));
+  });
+}
+function bdReply(m) {
+  const p = bdPending.get(m.id);
+  if (!p) return;
+  bdPending.delete(m.id);
+  clearTimeout(p.timer);
+  if (m.ok) p.resolve(m.data); else p.reject(new Error(m.error || '操作失敗'));
+}
+
 // 送一個活動 op，回傳 data；失敗 / 逾時 reject(Error)
 export function sendFun(op, args = {}) {
   if (MOCK) return mockFun(op, args);
@@ -114,9 +136,11 @@ function connect() {
   sock.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); if (frHandlers.auth) frHandlers.auth(); if (frHandlers.conn) frHandlers.conn(true); }
+    if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); if (frHandlers.auth) frHandlers.auth(); if (frHandlers.conn) frHandlers.conn(true); if (bdHandlers.ready) bdHandlers.ready(); }
     else if (m.type === 'fun') funReply(m);
     else if (m.type === 'fun-push') { if (funHandlers.push) funHandlers.push(m.what, m.data); }
+    else if (m.type === 'board') bdReply(m);
+    else if (m.type === 'board-push') { if (bdHandlers.push) bdHandlers.push(m.game, m.data); }
     else if (m.type === 'frontier') frReply(m);
     else if (m.type === 'frontier-push') { if (frHandlers.push) frHandlers.push(m.data); }
     else if (m.type === 'celebrate') { if (funHandlers.celebrate) funHandlers.celebrate(m); }

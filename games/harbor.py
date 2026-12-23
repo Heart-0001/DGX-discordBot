@@ -97,7 +97,7 @@ class HarborGame(BoardGame):
         for p in self.players:
             p.update(gold=2, hand=[], city=[], roles=[], shown=[])
             p['hand'] = self._draw(4)
-        self.log(f'🌫️ 霧港議會開始！先蓋滿 {s["target"]} 座建築就進入最後一輪')
+        self.log(f'🏛️ 霧港議會開始！先蓋滿 {s["target"]} 座建築就進入最後一輪')
         self._start_round()
 
     def _draw(self, k: int) -> list[dict]:

@@ -10,7 +10,7 @@ OUT = os.path.join(ROOT, 'activity', 'src', 'board_rules_data.js')
 
 
 def build() -> str:
-    from games import dusk, frontier_cards as fc, harbor
+    from games import duel, dusk, frontier_cards as fc, harbor
     seen, cards = set(), []
     for deck, exp in ((fc.DECK_CARDS, False), (fc.EXP_CARDS, True)):
         base = {c.key for c in fc.DECK_CARDS}
@@ -24,6 +24,7 @@ def build() -> str:
                        'emoji': d[4], 'desc': d[5]} for d in harbor.DISTRICTS.values()],
         'dusk_roles': [{'name': v[0], 'evil': v[1], 'emoji': v[2], 'desc': v[3]} for v in dusk.ROLES.values()],
         'dusk_sizes': dusk.TEAM_SIZES, 'dusk_evil': dusk.N_EVIL,
+        'duel_clocks': duel.CLOCKS, 'duel_move': duel.T_MOVE,
         'frontier_cards': cards,
         'frontier_chars': [{'emoji': c.emoji, 'name': f'{c.title} {c.name}', 'hp': c.hp, 'desc': c.desc} for c in fc.ALL_CHARACTERS],
         'frontier_events': [{'emoji': e.emoji, 'name': e.name, 'desc': e.desc} for e in (*fc.EVENTS, fc.LAST_DUSK)],

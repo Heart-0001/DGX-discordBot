@@ -457,6 +457,21 @@ export const RULES_DATA = {
   "9": 3,
   "10": 4
  },
+ "duel_clocks": {
+  "5": [
+   300,
+   3
+  ],
+  "10": [
+   600,
+   5
+  ],
+  "20": [
+   1200,
+   10
+  ]
+ },
+ "duel_move": 900,
  "frontier_cards": [
   {
    "emoji": "🔫",

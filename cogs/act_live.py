@@ -11,7 +11,7 @@ WebSocket api/live?g=伺服器&c=頻道&sid=
   上行 {type:'react', emoji}；{type:'music', action:'pause'|'resume'|'skip'|'remove'|'volume', index, url, level, quiet}；
        {type:'add', query, next}
        {type:'fun', id, op, ...}：活動面板，轉給 cogs/fun_web.py(回覆和推播格式見那邊)
-       {type:'board', id, game, op, ...}：霧港議會 / 暮影王庭，轉給 cogs/boards.py(格式見 tools/BOARD_PROTOCOL.md)
+       {type:'board', id, game, op, ...}：霧港議會、暮影王庭、象棋、西洋棋，轉給 cogs/boards.py(格式見 tools/BOARD_PROTOCOL.md)
        {type:'frontier', id, op, ...}：荒野槍聲桌遊，轉給 cogs/frontier.py(回覆與 frontier-push 格式見 tools/FRONTIER_PROTOCOL.md)
 權限：在場的人都能按表情；音樂操作要在語音頻道裡(bot 已在別的頻道就要同一個)，規則在 MusicCog._check_member。
 """
@@ -156,7 +156,7 @@ class ActLiveCog(commands.Cog):
                     else:
                         await ws.send_json({'type': 'frontier', 'id': m.get('id'), 'ok': False, 'error': '荒野槍聲模組沒有載入'})
                     continue
-                if m.get('type') == 'board':         # 霧港議會 / 暮影王庭(cogs/boards.py 自己處理沒登入的情況)
+                if m.get('type') == 'board':         # 桌遊(cogs/boards.py 自己處理沒登入的情況)
                     bd = self.bot.get_cog('BoardsCog')
                     if bd:
                         asyncio.ensure_future(bd.op(ws, gid, cid, sess, m))
@@ -192,6 +192,9 @@ class ActLiveCog(commands.Cog):
             pusher.cancel()
             self._socks.get(cid, set()).discard(ws)
             self._meta.pop(ws, None)
+            bd = self.bot.get_cog('BoardsCog')
+            if bd and sess:
+                asyncio.ensure_future(bd.left(cid, sess['id']))      # 桌遊的觀戰名單要更新
         return ws
 
     def users_in(self, cid: int) -> set[int]:

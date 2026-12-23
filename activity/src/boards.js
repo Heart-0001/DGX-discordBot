@@ -1,16 +1,19 @@
-// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。霧港議會 / 暮影王庭的牌桌在 board_harbor.js / board_dusk.js。
+// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。各款的畫面在 board_harbor.js、board_dusk.js、board_duel.js(象棋和西洋棋)。
 // 協定見 tools/BOARD_PROTOCOL.md。瀏覽器測試：tools/board_devserver.py。
 import { sendBoard, onBoard } from './live.js';
 import { frontierBrief, openFrontier, setFrontierFab } from './frontier.js';
 import { closeRules, openRules } from './board_rules.js';
 import { harbor } from './board_harbor.js';
 import { dusk } from './board_dusk.js';
+import { chess, xiangqi } from './board_duel.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const GAMES = {
-  harbor: { ...harbor, name: '霧港議會', icon: '🌫️', players: '2–8 人', time: '30–60 分', tag: '選角色、蓋城市', art: 'hb', hero: '偷偷選一個角色，蓋出最值錢的城市' },
+  harbor: { ...harbor, name: '霧港議會', icon: '🏛️', players: '2–8 人', time: '30–60 分', tag: '選角色、蓋城市', art: 'hb', hero: '偷偷選一個角色，蓋出最值錢的城市' },
   dusk: { ...dusk, name: '暮影王庭', icon: '🌆', players: '5–10 人', time: '20–40 分', tag: '抓內鬼、組隊投票', art: 'dk', hero: '圓桌上有人在說謊，靠討論和投票找出來' },
+  xiangqi: { ...xiangqi, name: '象棋', icon: '帥', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的將帥', art: 'xq', hero: '兩個人下，其他人開著就能觀戰' },
+  chess: { ...chess, name: '西洋棋', icon: '♞', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的國王', art: 'ch', hero: '兩個人下，其他人開著就能觀戰' },
 };
 const FRONTIER = { name: '荒野槍聲', icon: '🤠', players: '4–7 人（擴充 3–8）', time: '30–60 分', tag: '隱藏身分、互相開火', logo: 'frontier_art/logo.webp' };
 
@@ -27,17 +30,21 @@ let hub, panel, fab;
 let cur = null;                 // 目前打開的遊戲 key
 const views = {};               // key → 最後一份 RoomView
 const seenEvent = {};           // key → 已播過的大字提示 seq
+const lastSig = {};             // key → 上次畫面的內容(回覆和推播常常一樣，不用畫兩次)
 let skew = 0;                   // 伺服器時間 - 本機時間(秒)
 let busy = false;
 let hubRooms = {};
+let hold = null;                // 滑鼠按著按鈕時 { late }：先不重畫，不然按鈕被換掉，那一下點擊就失效
+let pressSeq = null;            // 按下去那一刻的步驟；放開前已經換步驟的話，那一下不算
 let errTimer, bannerTimer;
 export const ui = {};           // 目前遊戲的暫存選取狀態(換步驟就清空)
 let uiSeq = null;
 
 const $ = (sel) => panel.querySelector(sel);
 
+const QUICK = new Set(['options', 'add_bot', 'remove_bot']);      // 大廳的這幾個可以連點，後端照順序做
 export async function send(op, args = {}, game = cur) {
-  if (busy) return;
+  if (busy && !QUICK.has(op)) return;
   busy = true;
   panel.classList.add('bd-busy');
   try {
@@ -64,6 +71,9 @@ function apply(key, v) {
   if (!v || !GAMES[key]) return;
   views[key] = v;
   if (v.now) skew = v.now - Date.now() / 1000;
+  const sig = JSON.stringify({ ...v, now: 0 });
+  if (sig === lastSig[key] && cur === key && !panel.querySelector('.bd-loading')) return;
+  lastSig[key] = sig;
   const g = v.game;
   const ev = g?.event;
   if (!g) seenEvent[key] = 0;
@@ -74,7 +84,11 @@ function apply(key, v) {
   badge();
   if (cur === key) {
     const seq = `${key}:${v.status}:${g?.step_seq}`;
-    if (seq !== uiSeq) { uiSeq = seq; for (const k of Object.keys(ui)) if (!k.startsWith('keep')) delete ui[k]; }
+    if (seq !== uiSeq) {
+      uiSeq = seq;
+      for (const k of Object.keys(ui)) if (!k.startsWith('keep')) delete ui[k];
+      if (g) GAMES[key].step?.(g, v);
+    }
     render();
   }
 }
@@ -100,9 +114,11 @@ function badge() {
 export function render() {
   const v = views[cur];
   if (!cur || panel.hidden) return;
+  if (hold) { hold.late = true; return; }
   panel.dataset.game = cur;
   const G = GAMES[cur];
-  $('.bd-name').textContent = `${G.icon} ${G.name}`;
+  const name = $('.bd-name');
+  if (name.dataset.of !== cur) { name.dataset.of = cur; name.innerHTML = `${art(`${G.art}_logo`, G.icon)}<span>${G.name}</span>`; }
   $('.bd-disband').hidden = !v?.can_disband;
   const body = $('.bd-body');
   const keep = [...panel.querySelectorAll('[data-scroll]')].map((e) => [e.dataset.scroll, e.scrollTop, e.scrollLeft]);
@@ -110,6 +126,7 @@ export function render() {
   const focus = document.activeElement?.closest?.('.bd-panel [data-k]')?.dataset.k;
   if (!v) body.innerHTML = '<p class="bd-loading">讀取牌桌…</p>';
   else if (v.status === 'playing') body.innerHTML = G.table(v.game, v) + awayHtml(v);
+  else if (v.status === 'gameover' && G.live) body.innerHTML = G.table(v.game, v);
   else if (v.status === 'gameover') { body.innerHTML = overHtml(v, G); $('.bd-banner').hidden = true; }
   else body.innerHTML = lobbyHtml(v, G);
   $('.bd-sub').textContent = v?.game ? G.sub(v.game) : '';
@@ -123,8 +140,7 @@ export function render() {
     const e = panel.querySelector(`[data-scroll="${k}"]`);
     if (e) { e.scrollTop = t; e.scrollLeft = l; }
   }
-  const now = panel.querySelector('.hb-track .is-now');       // 手機上角色條要捲：跟著目前叫到的角色
-  if (now) now.parentElement.scrollLeft = now.offsetLeft - now.parentElement.offsetLeft - 60;
+  if (v?.game) G.after?.(panel, v.game);
   if (focus) panel.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   tick();
 }
@@ -132,7 +148,7 @@ export function render() {
 const awayHtml = (v) => (v.away ? '<div class="bd-away"><p>你太久沒動作，現在由電腦代打。</p><button class="bd-btn bd-pri" data-op="join">我回來了</button></div>' : '');
 
 function memberHtml(m, v, i) {
-  const rate = m.games ? `${m.games} 場 ${m.wins} 勝，勝率 ${Math.round((m.wins * 100) / m.games)}%` : m.bot ? '電腦玩家' : '還沒有紀錄';
+  const rate = m.games ? `${m.games} 場 ${m.wins} 勝${m.draws ? ` ${m.draws} 和` : ''}，勝率 ${Math.round((m.wins * 100) / m.games)}%` : m.bot ? '電腦玩家' : '還沒有紀錄';
   return `<li><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name)}${m.uid === v.my_uid ? '（你）' : ''}</span>
     ${m.uid === v.host ? '<span class="bd-chip">房主</span>' : ''}<span class="bd-rate">${rate}</span></li>`;
 }
@@ -143,52 +159,61 @@ function lobbyHtml(v, G) {
   else if (v.status === 'none') btns = '<button class="bd-btn bd-pri" data-op="join">開一桌</button>';
   else {
     const full = v.members.length >= v.max;
+    const bot = v.members.some((m) => m.bot);
     btns = (v.is_host ? `<button class="bd-btn bd-pri" data-op="start"${v.why ? ' disabled' : ''}>開始遊戲</button>
         <button class="bd-btn" data-op="add_bot"${full ? ' disabled' : ''}>🤖 加電腦</button>
-        ${v.members.some((m) => m.bot) ? '<button class="bd-btn" data-op="remove_bot">減電腦</button>' : ''}` : '')
-      + (v.joined ? '<button class="bd-btn" data-op="leave">離開</button>' : `<button class="bd-btn bd-pri" data-op="join"${full ? ' disabled' : ''}>加入牌桌</button>`);
+        ${bot ? '<button class="bd-btn" data-op="remove_bot">減電腦</button>' : ''}` : '')
+      + (v.joined ? '<button class="bd-btn" data-op="leave">離開</button>' : full && !bot ? '' : `<button class="bd-btn bd-pri" data-op="join">${full ? '加入，電腦讓位' : '加入'}</button>`);
   }
   const list = v.members.length ? `<ol class="bd-members">${v.members.map((m, i) => memberHtml(m, v, i)).join('')}</ol>` : '<p class="bd-note">還沒有人開桌。</p>';
-  const hint = v.status === 'lobby' && v.joined ? (v.why || (v.is_host ? '' : '等房主開始遊戲')) : '';
-  return `<div class="bd-lobby">
+  const hint = v.status !== 'lobby' ? '' : v.joined ? (v.why || (v.is_host ? '' : '等房主開始遊戲')) : v.members.length >= v.max ? '座位滿了，留在這裡就能觀戰。' : '';
+  const crowd = v.watchers?.length ? `<p class="bd-note">👀 ${v.watchers.map(esc).join('、')} 在看</p>` : '';
+  return `<div class="bd-lobby" data-n="${v.members.length}">
     <div class="bd-hero">${art(`${G.art}_logo`, G.icon, 'bd-logo')}<h2>${G.name}</h2><p>${G.hero}</p>
       <p class="bd-facts">${G.players}，${G.time}</p><button class="bd-btn bd-quiet" data-ui="rules">📖 看規則</button></div>
     <div class="bd-card"><h3>牌桌（${v.members.length}/${v.max}）</h3>${list}
       ${v.status === 'lobby' && G.options ? G.options(v) : ''}
-      ${hint ? `<p class="bd-note">${esc(hint)}</p>` : ''}<div class="bd-row">${btns}</div></div>
+      ${hint ? `<p class="bd-note">${esc(hint)}</p>` : ''}${crowd}<div class="bd-row">${btns}</div></div>
   </div>`;
 }
 
 function overHtml(v, G) {
   const g = v.game;
   const won = g.me !== null && g.winners.includes(g.me);
-  return `<div class="bd-over"><div class="bd-over-h"><h2>${g.me === null ? '這局結束' : won ? '你贏了！' : '這局結束'}</h2><p>${esc(g.win_text)}</p></div>
-    ${G.result(g)}
-    ${v.joined ? '<div class="bd-row"><button class="bd-btn bd-pri" data-op="start">再來一局</button><button class="bd-btn" data-op="lobby">回大廳</button></div>' : ''}</div>`;
+  return `<div class="bd-over"><div class="bd-over-h"><div><h2>${won ? '你贏了！' : '這局結束'}</h2><p>${esc(g.win_text)}</p></div>
+    ${v.joined ? '<div class="bd-row"><button class="bd-btn bd-pri" data-op="start">再來一局</button><button class="bd-btn" data-op="lobby">回大廳</button></div>' : ''}</div>
+    ${G.result(g)}</div>`;
 }
 
+const mmss = (left) => `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 function tick() {
   if (!panel || panel.hidden) return;
   const el = $('.bd-timer');
   const v = views[cur];
-  el.hidden = !(v?.status === 'playing' && v.deadline);
+  const left = v?.deadline ? Math.max(0, Math.ceil(v.deadline - Date.now() / 1000 - skew)) : 0;
+  const urgent = left <= 15 && !!v?.game?.pending?.mine;
+  for (const c of panel.querySelectorAll('[data-left]')) {        // 對弈：兩個人各自的鐘
+    c.textContent = mmss(c.dataset.run ? left : Number(c.dataset.left));
+    c.classList.toggle('bd-urgent', !!c.dataset.run && left <= 15);
+  }
+  // 對弈有自己的鐘；不計時的局只有快超時才提醒
+  const hide = GAMES[cur]?.ownClock && (v?.game?.players[0].left !== null || left > 60);
+  el.hidden = !(v?.status === 'playing' && v.deadline) || hide;
   if (el.hidden) return;
-  const left = Math.max(0, Math.ceil(v.deadline - Date.now() / 1000 - skew));
-  el.textContent = left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left} 秒`;
-  el.classList.toggle('bd-urgent', left <= 10 && !!v.game?.pending?.mine);
+  el.textContent = left >= 60 ? mmss(left) : `${left} 秒`;
+  el.classList.toggle('bd-urgent', urgent);
 }
 
 // ── 選單 ──
 function hubHtml() {
-  const fr = frontierBrief();
-  const row = (key, G, room, logo) => {
+  const box = (key, G, room, logo) => {
     const st = !room || room.status === 'none' ? '' : room.status === 'playing' ? `進行中，${room.n} 人` : `等人中，${room.n} 人`;
-    return `<div class="hub-game" data-game="${key}"><button class="hub-open" data-open="${key}">${art(logo, G.icon, 'hub-logo')}
-      <span class="hub-t"><b>${G.name}</b><span>${G.tag}</span><small>${G.players}，${G.time}</small>${st ? `<em>${st}</em>` : ''}</span></button>
-      <button class="hub-rules" data-hrules="${key}">📖 規則</button></div>`;
+    return `<article class="hub-game" data-game="${key}"><button class="hub-open" data-open="${key}">${art(logo, G.icon, 'hub-logo')}
+      <span class="hub-t"><b>${G.name}</b><span>${G.tag}</span><small>${G.players}<br>${G.time}</small>${st ? `<em>${st}</em>` : ''}</span></button>
+      <button class="hub-rules" data-hrules="${key}">📖 規則</button></article>`;
   };
   return `<div class="hub-box"><header><h2>桌遊</h2><button class="hub-close" aria-label="關閉桌遊選單">✕</button></header>
-    ${row('harbor', GAMES.harbor, hubRooms.harbor, 'hb_logo')}${row('dusk', GAMES.dusk, hubRooms.dusk, 'dk_logo')}${row('frontier', FRONTIER, fr, FRONTIER.logo)}</div>`;
+    <div class="hub-shelf">${box('frontier', FRONTIER, frontierBrief(), FRONTIER.logo)}${Object.entries(GAMES).map(([k, G]) => box(k, G, hubRooms[k], `${G.art}_logo`)).join('')}</div></div>`;
 }
 function openHub() {
   hub.hidden = false;
@@ -208,15 +233,23 @@ function openGame(key) {
   refresh(key);
 }
 function closePanel() {
+  if (cur) sendBoard(cur, 'watch', { on: false }).catch(() => {});
   panel.hidden = true;
   cur = null;
   badge();
 }
-const refresh = (key) => sendBoard(key, 'state').then((v) => apply(key, v)).catch((e) => { if (cur === key && !e.offline) showErr(e.message); });   // 還沒連上：連上後 ready 會再抓
+const refresh = (key) => sendBoard(key, key === cur ? 'watch' : 'state').then((v) => apply(key, v)).catch((e) => { if (cur === key && !e.offline) showErr(e.message); });   // 還沒連上：連上後 ready 會再抓
+
+function release() {
+  const late = hold?.late;
+  hold = null;
+  if (late) setTimeout(render);                   // 等這一下的 click 先處理完
+}
 
 function onClick(ev) {
   const t = ev.target.closest('button, [data-act]');
   if (!t || t.disabled) return;
+  if (ev.detail && pressSeq !== uiSeq && !t.dataset.ui) return;
   $('.bd-banner').hidden = true;      // 開始操作就別擋著
   if (t.dataset.op) { send(t.dataset.op); return; }
   const u = t.dataset.ui;
@@ -260,10 +293,19 @@ export function initBoards(openKey = '') {
       if (box) box.classList.add('bd-noart'); else ev.target.remove();
     }, true);
   }
+  panel.addEventListener('pointerdown', (ev) => {
+    pressSeq = uiSeq;
+    if (ev.target.closest('button, label, [data-act]')) hold = { late: false };
+  }, true);
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  window.addEventListener('pointermove', (ev) => { if (hold && !ev.buttons) release(); }, true);
+  window.addEventListener('blur', release);
+  window.addEventListener('resize', () => { if (cur && !panel.hidden && views[cur]?.game) GAMES[cur].after?.(panel, views[cur].game); });
   panel.addEventListener('click', onClick);
   panel.addEventListener('change', (ev) => {
     const o = ev.target.dataset?.opt;
-    if (o) send('options', { options: { [o]: ev.target.checked } });
+    if (o) send('options', { options: { [o]: ev.target.type === 'radio' ? ev.target.value : ev.target.checked } });
   });
   hub.addEventListener('click', (ev) => {
     const o = ev.target.closest('[data-open]');
@@ -275,8 +317,10 @@ export function initBoards(openKey = '') {
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
     if (closeRules()) { ev.stopImmediatePropagation(); return; }
-    if (!hub.hidden) hub.hidden = true;
+    if (!hub.hidden) { hub.hidden = true; return; }
+    if (cur && views[cur]?.game && ui.look) { delete ui.look; render(); }      // 放大看的牌
   }, true);
+  for (const G of new Set([xiangqi, chess])) G.init(panel, () => (panel.hidden ? null : views[cur]?.game));
   fab = setFrontierFab(openHub);
   setInterval(tick, 500);
   onBoard({

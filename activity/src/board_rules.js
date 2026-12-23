@@ -1,4 +1,6 @@
-// 三款桌遊的規則頁(📖 規則)。牌表 / 角色表來自 board_rules_data.js(scripts/gen_board_rules.py 從 Python 產生，不要手改)。
+// 桌遊的規則頁(📖 規則)。象棋、西洋棋在 board_rules_duel.js。
+// 牌表 / 角色表來自 board_rules_data.js(scripts/gen_board_rules.py 從 Python 產生，不要手改)。
+import { duelRules } from './board_rules_duel.js';
 import { RULES_DATA as D } from './board_rules_data.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -11,7 +13,7 @@ const dist = (color) => D.districts.filter((d) => d.color === color);
 
 export const RULES = {
   harbor: {
-    name: '霧港議會', icon: '🌫️', theme: 'harbor',
+    name: '霧港議會', icon: '🏛️', theme: 'harbor',
     sections: [
       ['怎麼贏', `<p class="rl-lead">每一輪偷偷選一個角色，用他的能力賺錢、蓋房子，順便猜別人選了誰。城市最值錢的人獲勝。</p>
         ${ul('<b>2–8 人</b>，大約 30–60 分鐘。',
@@ -82,7 +84,7 @@ export const RULES = {
       ['事件牌堆', '<p>開啟後，從第 2 輪起每輪翻一張事件，影響所有人。最後一張固定是「最後的黃昏」：每人回合開始時扣 1 血。</p>'
         + table(['事件', '效果'], D.frontier_events.map((e) => [`${e.emoji} ${e.name}`, e.desc]))],
     ],
-  },
+  },  ...duelRules,
 };
 
 let box = null;
@@ -114,12 +116,13 @@ function show(key) {
   box.dataset.theme = r.theme;
   box.innerHTML = `
     <header class="rl-head">
-      <nav class="rl-games">${Object.entries(RULES).map(([k, x]) => `<button data-rules="${k}"${k === key ? ' aria-current="page"' : ''}>${x.icon} ${x.name}</button>`).join('')}</nav>
+      <nav class="rl-games">${Object.entries(RULES).map(([k, x]) => `<button data-rules="${k}"${k === key ? ' aria-current="page"' : ''}>${x.icon}<span>${x.name}</span></button>`).join('')}</nav>
       <button class="rl-close" aria-label="關閉規則">✕</button>
     </header>
     <div class="rl-cols">
       <nav class="rl-toc">${r.sections.map(([t], i) => `<button data-jump="${i}">${t}</button>`).join('')}</nav>
       <article class="rl-body" tabindex="-1"><h2>${r.name}</h2>${r.sections.map(([t, h], i) => `<section id="rl-s${i}"><h3>${t}</h3>${h}</section>`).join('')}</article>
     </div>`;
+  box.querySelector('[aria-current]').scrollIntoView({ inline: 'center', block: 'nearest' });      // 手機上分頁要橫捲
   box.querySelector('.rl-body').focus({ preventScroll: true });
 }

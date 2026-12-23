@@ -1,7 +1,14 @@
-// 暮影王庭的牌桌畫面。
+// 暮影王庭的牌桌畫面。左：紀錄；中：任務和圓桌；右：自己的身分。
 import { act, art, esc, render, ui } from './boards.js';
 
-const nm = (g, i) => esc(g.players[i].name);
+// 圓桌中間的字放不下太長的名字(中文算 2 格)，縮到 14 格
+function nm(g, i) {
+  const { name } = g.players[i];
+  let w = 0;
+  let k = 0;
+  for (const c of name) { w += c > '\u02ff' ? 2 : 1; if (w > 14) return `${esc([...name].slice(0, k).join(''))}…`; k += 1; }
+  return esc(name);
+}
 
 function questsHtml(g) {
   return `<ol class="dk-quests">${g.quests.map((q, i) => {
@@ -34,11 +41,11 @@ function seatHtml(g, p, i, n) {
   const tag = !hide && p.tag ? TAG[p.tag] : null;
   // 自己在正下方，其他人順時針排在橢圓上
   const a = ((90 + (i * 360) / n) * Math.PI) / 180;
-  const pos = `--x:${(50 + 41 * Math.cos(a)).toFixed(2)}%;--y:${(50 + 39 * Math.sin(a)).toFixed(2)}%`;
+  const pos = `--x:${(50 + 42 * Math.cos(a)).toFixed(2)}%;--y:${(50 + 37.5 * Math.sin(a)).toFixed(2)}%`;
   return `<button class="dk-seat${p.on_team ? ' is-team' : ''}${picked ? ' is-picked' : ''}${can ? ' is-can' : ''}${face && p.evil ? ' is-evil' : ''}" style="${pos}" data-act="seat" data-seat="${p.seat}" data-k="s${p.seat}"${can ? '' : ' disabled'}>
     <span class="dk-face">${face ? art(`dk_${p.role}`, p.emoji) : art('dk_back', '🎴')}${p.leader ? '<span class="dk-crown" title="隊長">👑</span>' : ''}${p.mirror ? '<span class="dk-mir" title="拿著真言鏡">🪞</span>' : ''}
-      ${vote === null ? '' : `<span class="dk-vote ${vote ? 'yes' : 'no'}" title="上次投票">${vote ? '贊' : '反'}</span>`}${wait ? '<span class="dk-st">…</span>' : done ? '<span class="dk-st ok">✓</span>' : ''}</span>
-    <b>${esc(p.name)}</b>${tag ? `<em class="dk-tag ${tag[1]}">${tag[0]}</em>` : ''}</button>`;
+      ${vote === null ? '' : `<span class="dk-vote ${vote ? 'yes' : 'no'}" title="上次投票">${vote ? '贊' : '反'}</span>`}${wait ? '<span class="dk-st">…</span>' : done ? '<span class="dk-st ok">✓</span>' : ''}${tag ? `<em class="dk-tag ${tag[1]}">${tag[0]}</em>` : ''}</span>
+    <b>${esc(p.name)}</b></button>`;
 }
 
 function centerHtml(g) {
@@ -49,8 +56,9 @@ function centerHtml(g) {
   if (p.kind === 'reveal') return `<h3>確認身分</h3><p>等大家看完自己的角色，還差 ${p.seats.length} 人</p>`;
   if (p.kind === 'propose') {
     if (!p.mine) return `<h3>${esc(lead.name)} 正在選隊伍</h3><p>這次要 ${p.size} 個人，現在可以討論。</p>`;
-    const n = (ui.team || []).length;
-    return `<h3>你是隊長</h3><p>點頭像選 ${p.size} 個人，可以選自己。</p>${btn('propose', `提名這隊（${n}/${p.size}）`, 'bd-pri', n !== p.size)}`;
+    const team = ui.team || [];
+    const n = team.length;
+    return `<h3>你是隊長</h3><p>點頭像選 ${p.size} 個人，可以選自己。</p><div class="dk-slots">${Array.from({ length: p.size }, (_, i) => (i < n ? `<span class="is-on">${nm(g, team[i])}</span>` : `<span>${i + 1}</span>`)).join('')}</div>${btn('propose', `提名這隊（${n}/${p.size}）`, 'bd-pri', n !== p.size)}`;
   }
   if (p.kind === 'vote') {
     const left = `還差 ${p.seats.length} 人`;
@@ -100,12 +108,13 @@ export const dusk = {
     const n = g.players.length;
     const start = g.me ?? 0;
     const order = Array.from({ length: n }, (_, i) => g.players[(start + i) % n]);
-    return `<div class="dk-wrap"><div class="dk-top">${questsHtml(g)}</div>
-      <div class="dk-main"><div class="dk-table"><div class="dk-oval"></div>${order.map((p, i) => seatHtml(g, p, i, n)).join('')}<div class="dk-center">${centerHtml(g)}</div></div>
+    return `<div class="dk-wrap">
+      <aside class="dk-left"><button class="bd-btn" data-act="history" data-k="history">🗳️ 投票紀錄</button>
+        <section class="bd-log"><h4>紀錄</h4><ol data-scroll="log">${g.logs.slice().reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol></section></aside>
+      <div class="dk-mid"><div class="dk-top">${questsHtml(g)}</div>
+        <div class="dk-table" data-n="${n}"><div class="dk-oval"></div>${order.map((p, i) => seatHtml(g, p, i, n)).join('')}<div class="dk-center">${centerHtml(g)}</div></div></div>
       <aside class="dk-side">${roleCard(g)}
-        <details class="dk-inplay"${ui.keepRoles ? ' open' : ''}><summary data-act="roles">場上角色</summary><ul>${g.deck_roles.map((r) => `<li class="${r.evil ? 'is-evil' : ''}">${r.emoji} ${r.name}${r.n > 1 ? ` ×${r.n}` : ''}</li>`).join('')}</ul></details>
-        <button class="bd-btn" data-act="history" data-k="history">🗳️ 投票紀錄</button>
-        <ol class="dk-log" data-scroll="log">${g.logs.slice().reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol></aside></div></div>`;
+        <section class="dk-inplay"><h4>場上角色</h4><ul>${g.deck_roles.map((r) => `<li class="${r.evil ? 'is-evil' : ''}" title="${esc(r.desc)}">${r.emoji} ${r.name}${r.n > 1 ? ` ×${r.n}` : ''}</li>`).join('')}</ul></section></aside></div>`;
   },
 
   modal(g) {
@@ -122,7 +131,6 @@ export const dusk = {
     const p = g.pending;
     switch (d.act) {
       case 'hide': ui.keepHide = !ui.keepHide; render(); break;
-      case 'roles': ui.keepRoles = !ui.keepRoles; render(); break;
       case 'history': ui.keepHistory = !ui.keepHistory; render(); break;
       case 'show': ui.show = true; render(); break;
       case 'ready': act({}); break;
@@ -146,7 +154,7 @@ export const dusk = {
   },
 
   result(g) {
-    return `<div class="dk-reveal">${g.players.map((p) => `<div class="${p.evil ? 'is-evil' : ''}${g.winners.includes(p.seat) ? ' is-win' : ''}">${art(`dk_${p.role}`, p.emoji)}<b>${esc(p.name)}</b><span>${p.role_name}</span>${g.shot === p.seat ? '<em>🗡️ 被指認</em>' : ''}</div>`).join('')}</div>
-      <div class="bd-card"><h3>投票紀錄</h3>${historyHtml(g)}</div>`;
+    return `<div class="dk-reveal" style="--n:${g.players.length}">${g.players.map((p) => `<div class="${p.evil ? 'is-evil' : ''}${g.winners.includes(p.seat) ? ' is-win' : ''}">${art(`dk_${p.role}`, p.emoji)}<b>${esc(p.name)}</b><span>${p.role_name}</span>${g.shot === p.seat ? '<em>🗡️ 被指認</em>' : ''}</div>`).join('')}</div>
+      <div class="bd-card dk-log"><h3>投票紀錄</h3>${historyHtml(g)}</div>`;
   },
 };

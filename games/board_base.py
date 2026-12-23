@@ -1,4 +1,4 @@
-"""桌遊共用底層(霧港議會 harbor、暮影王庭 dusk)：純狀態機，不碰 Discord。
+"""桌遊共用底層(harbor、dusk、duel 都繼承這個)：純狀態機，不碰 Discord。
 
 狀態全部放在 self.s(可直接 json.dump)；玩家一律用座位號(0..n-1)互指，避免 uid 當 dict key 被 JSON 轉成字串。
 pending = {'kind', 'seats': [還沒動作的座位], 'timeout_sec', ...}；step_seq 改變 = 進到下一步(重設倒數)。
@@ -9,6 +9,7 @@ import random
 from typing import Any, Optional
 
 MAX_LOGS = 80
+BOT_UID_MAX = 1000        # 電腦玩家 uid 用 1..999
 
 
 class BoardError(Exception):
@@ -19,7 +20,10 @@ class BoardGame:
     KEY = ''
     MIN = 2
     MAX = 8
-    OPTIONS: dict[str, bool] = {}
+    OPTIONS: dict[str, Any] = {}               # bool = 開關；tuple = 幾選一(第一個是預設)
+    ANYTIME: frozenset[str] = frozenset()      # 還沒輪到也能做的動作(action['action'])，實作在 any_<名稱>
+    COUNT_BOTS = True                          # 有電腦在場的局算不算戰績
+    remaining: Optional[float] = None          # 房間在每次動作前填：這一步還剩幾秒
 
     def __init__(self, players: list[tuple[int, str]], options: Optional[dict] = None, rng: Optional[random.Random] = None):
         self.rng = rng or random.Random()
@@ -48,17 +52,27 @@ class BoardGame:
         """逾時的預設動作。"""
         raise NotImplementedError
 
-    # ── 設定 ──
-    @classmethod
-    def norm_options(cls, raw: Any) -> dict[str, bool]:
-        raw = raw if isinstance(raw, dict) else {}
-        return {k: bool(raw.get(k, d)) for k, d in cls.OPTIONS.items()}
+    async def think(self, seat: int) -> dict[str, Any]:
+        """電腦玩家的動作；要算很久的遊戲覆寫成開另一個行程。"""
+        return self.bot_action(seat)
 
     @classmethod
-    def check(cls, n: int, options: dict[str, bool]) -> str:
+    def seating(cls, players: list[tuple[int, str]], options: dict, prev: Optional['BoardGame'], rng: random.Random) -> list[tuple[int, str]]:
+        """開局排座位：players[0] 是房主，prev 是同一房的上一局。要隨機的遊戲在 setup 自己洗。"""
+        return players
+
+    # ── 設定 ──
+    @classmethod
+    def norm_options(cls, raw: Any) -> dict[str, Any]:
+        raw = raw if isinstance(raw, dict) else {}
+        return {k: (raw.get(k) if raw.get(k) in d else d[0]) if isinstance(d, tuple) else bool(raw.get(k, d))
+                for k, d in cls.OPTIONS.items()}
+
+    @classmethod
+    def check(cls, n: int, options: dict[str, Any]) -> str:
         """不能開局的原因；空字串 = 可以。"""
         if not cls.MIN <= n <= cls.MAX:
-            return f'需要 {cls.MIN}–{cls.MAX} 人才能開始（目前 {n} 人）'
+            return f'需要 {cls.MIN if cls.MIN == cls.MAX else f"{cls.MIN}–{cls.MAX}"} 人才能開始（目前 {n} 人）'
         return ''
 
     # ── 存讀檔 ──
@@ -100,6 +114,9 @@ class BoardGame:
     def name(self, seat: int) -> str:
         return self.players[seat]['name']
 
+    def is_bot(self, seat: int) -> bool:
+        return self.players[seat]['uid'] < BOT_UID_MAX
+
     def pending_uids(self) -> list[int]:
         if self.phase == 'gameover' or not self.pending:
             return []
@@ -133,10 +150,14 @@ class BoardGame:
         seat = self.seat_of(uid)
         if seat is None:
             raise BoardError('你不在這一局裡')
-        if seat not in self.pending['seats']:
-            raise BoardError('還沒輪到你')
         if not isinstance(action, dict):
             raise BoardError('動作格式錯誤')
+        kind = action.get('action')
+        if isinstance(kind, str) and kind in self.ANYTIME:
+            getattr(self, f'any_{kind}')(seat, action)
+            return
+        if seat not in self.pending['seats']:
+            raise BoardError('還沒輪到你')
         fn = getattr(self, f'do_{self.pending["kind"]}')
         fn(seat, action)
 

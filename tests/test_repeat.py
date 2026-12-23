@@ -17,59 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-# Stub discord module so we can import MusicCog without a bot token / gateway
-import types
-
-discord_stub = types.ModuleType('discord')
-discord_stub.PCMVolumeTransformer = MagicMock
-discord_stub.FFmpegPCMAudio = MagicMock
-discord_stub.Color = MagicMock()
-discord_stub.Color.blue = MagicMock(return_value='blue')
-discord_stub.Color.green = MagicMock(return_value='green')
-discord_stub.Color.purple = MagicMock(return_value='purple')
-discord_stub.Color.orange = MagicMock(return_value='orange')
-discord_stub.Color.blurple = MagicMock(return_value='blurple')
-discord_stub.Embed = MagicMock
-discord_stub.VoiceClient = MagicMock
-discord_stub.Interaction = MagicMock
-
-ext_stub = types.ModuleType('discord.ext')
-commands_stub = types.ModuleType('discord.ext.commands')
-
-
-class _CogStub:
-    @staticmethod
-    def listener(*args, **kwargs):
-        return lambda fn: fn
-
-
-commands_stub.Cog = _CogStub
-commands_stub.Bot = MagicMock
-
-app_commands_stub = types.ModuleType('discord.app_commands')
-
-
-def _noop_decorator(*args, **kwargs):
-    def decorator(fn):
-        return fn
-    if len(args) == 1 and callable(args[0]):
-        return args[0]
-    return decorator
-
-
-app_commands_stub.command = _noop_decorator
-app_commands_stub.describe = _noop_decorator
-
-discord_stub.app_commands = app_commands_stub
-ext_stub.commands = commands_stub
-
-sys.modules.setdefault('discord', discord_stub)
-sys.modules.setdefault('discord.ext', ext_stub)
-sys.modules.setdefault('discord.ext.commands', commands_stub)
-sys.modules.setdefault('discord.app_commands', app_commands_stub)
-sys.modules.setdefault('ytmusicapi', MagicMock())
-
-from cogs.music import MusicCog, GuildMusicState  # noqa: E402
+from cogs.music import MusicCog, GuildMusicState
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -108,6 +56,11 @@ def make_vc(*, playing: bool = True, paused: bool = False, connected: bool = Tru
     return vc
 
 
+def run_cmd(cog, name, *args):
+    """斜線指令是 app_commands.Command 物件，測試直接叫裡面的函式。"""
+    return getattr(MusicCog, name).callback(cog, *args)
+
+
 def make_interaction(*, vc=None, guild_id: int = 1):
     interaction = MagicMock()
     interaction.guild_id = guild_id
@@ -126,7 +79,7 @@ class TestRepeatToggle(unittest.IsolatedAsyncioTestCase):
 
         for expected in ('one', 'all', 'off'):
             interaction = make_interaction(vc=vc)
-            await cog.repeat(interaction)
+            await run_cmd(cog, 'repeat', interaction)
             state = cog.get_state(interaction.guild_id)
             self.assertEqual(state.repeat, expected,
                              msg=f'Expected repeat={expected!r} after toggle')
@@ -139,7 +92,7 @@ class TestRepeatToggle(unittest.IsolatedAsyncioTestCase):
 
         for expected_label in ('🔂 單曲循環', '🔁 全部循環', '❌ 關閉'):
             interaction = make_interaction(vc=vc)
-            await cog.repeat(interaction)
+            await run_cmd(cog, 'repeat', interaction)
             sent = interaction.response.send_message.call_args[0][0]
             # The sent message must match the mode we just switched into
             new_mode = cog.get_state(interaction.guild_id).repeat
@@ -359,7 +312,7 @@ class TestRepeatNotPlaying(unittest.IsolatedAsyncioTestCase):
         cog = make_cog()
         interaction = make_interaction(vc=None)
 
-        await cog.repeat(interaction)
+        await run_cmd(cog, 'repeat', interaction)
 
         interaction.response.send_message.assert_called_once()
         args, kwargs = interaction.response.send_message.call_args
@@ -374,7 +327,7 @@ class TestRepeatNotPlaying(unittest.IsolatedAsyncioTestCase):
         interaction = make_interaction(vc=vc)
         original_repeat = cog.get_state(interaction.guild_id).repeat
 
-        await cog.repeat(interaction)
+        await run_cmd(cog, 'repeat', interaction)
 
         interaction.response.send_message.assert_called_once()
         _, kwargs = interaction.response.send_message.call_args
@@ -388,7 +341,7 @@ class TestRepeatNotPlaying(unittest.IsolatedAsyncioTestCase):
         vc = make_vc(playing=False, paused=True)
         interaction = make_interaction(vc=vc)
 
-        await cog.repeat(interaction)
+        await run_cmd(cog, 'repeat', interaction)
 
         # No error
         args, _ = interaction.response.send_message.call_args

@@ -2,7 +2,7 @@
   "name": "discordbot-lyrics-activity",
   "private": true,
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=dist/main.js && cp src/index.html src/style.css dist/ && sed -E 's/(-?[0-9]*\\.?[0-9]+)px/calc(\\1 * var(--u))/g' src/boards.css > dist/boards.css && rm -rf dist/frontier_art dist/board_art && cp -r src/frontier_art src/board_art dist/ && V=$(date +%s) && sed -i \"s/main.js\\\"/main.js?v=$V\\\"/; s/style.css\\\"/style.css?v=$V\\\"/; s/boards.css\\\"/boards.css?v=$V\\\"/\" dist/index.html"
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2020 --outfile=dist/main.js && cp src/index.html src/style.css src/phone.css dist/ && for f in boards frontier; do sed -E 's/(-?[0-9]*\\.?[0-9]+)px/calc(\\1 * var(--u))/g' src/$f.css > dist/$f.css; done && sed -i \"s/:hover/:where(html:not(.is-mobile) *):hover/g\" dist/style.css dist/boards.css dist/frontier.css dist/phone.css && rm -rf dist/frontier_art dist/board_art && cp -r src/frontier_art src/board_art dist/ && V=$(date +%s) && sed -i \"s/main.js\\\"/main.js?v=$V\\\"/; s/style.css\\\"/style.css?v=$V\\\"/; s/boards.css\\\"/boards.css?v=$V\\\"/; s/frontier.css\\\"/frontier.css?v=$V\\\"/; s/phone.css\\\"/phone.css?v=$V\\\"/\" dist/index.html"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0"

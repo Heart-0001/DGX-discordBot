@@ -1,0 +1,220 @@
+/* 手機版 Discord：安全區、觸控，以及歌詞 / LoL / Valorant 的手機排版。桌遊的手機排版在 boards.css 最後面，荒野槍聲在 frontier.css。
+   build 時(package.json)所有 CSS 的 :hover 都會改成「手機上不生效」：手指點完，滑過的樣式會一直黏在那顆按鈕上。 */
+:root {
+  /* 瀏海、Discord 的上方按鈕列、底部橫條；桌機都是 0 */
+  --sat: var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sar: var(--discord-safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --sab: var(--discord-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--discord-safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --vw: calc(100vw - var(--sal) - var(--sar));      /* 扣掉安全區以後能用的寬、高 */
+  --vh: calc(100vh - var(--sat) - var(--sab));
+}
+html.is-mobile { touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+html.is-mobile body { -webkit-user-select: none; -webkit-touch-callout: none; }
+html.is-mobile input { -webkit-user-select: text; }
+html.is-mobile :is(button, label, [role="button"]):active:not(:disabled) { filter: brightness(1.25); }
+
+html.is-mobile .hub { background: #060d11; }      /* 選單剛好蓋在歌詞頁的按鈕上，透出來會看不清楚 */
+
+/* ── 歌詞頁：浮在上面的按鈕、佇列、表情列都避開安全區 ── */
+.fr-fab { top: calc(6px + var(--sat)); left: calc(14px + var(--sal)); }
+#q-fab { top: calc(12px + var(--sat)); right: calc(14px + var(--sar)); }
+html.mode-lol .fr-fab { right: calc(66px + var(--sar)); bottom: calc(10px + var(--sab)); }
+#react-bar { bottom: calc(10px + var(--sab)); } html.mode-lol #react-bar { right: calc(12px + var(--sar)); }
+#toast { bottom: calc(58px + var(--sab)); }
+#offset { right: calc(14px + var(--sar)); bottom: calc(12px + var(--sab)); }
+#app.idle { grid-template-rows: minmax(0, 1fr); }      /* 窄畫面的第一列是 auto，提示文字會被壓成 0 高 */
+
+html.is-mobile:not(.mode-lol):not(.pip) :is(.fr-fab, #q-fab) { top: calc(8px + var(--sat)); min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14.5px; }
+html.is-mobile #app { padding: calc(64px + var(--sat)) calc(6vw + var(--sar)) calc(64px + var(--sab)) calc(6vw + var(--sal)); }
+html.is-mobile.pip #app { padding: 10px 12px 8px; }
+html.is-mobile #controls button { flex: none; width: 46px; height: 46px; }
+html.is-mobile #vol { max-width: none; } html.is-mobile #vol-in { height: 44px; }
+/* 沒有滑鼠可以滑過去，微調和表情列直接顯示 */
+html.is-mobile #offset { opacity: .8; bottom: calc(66px + var(--sab)); } html.is-mobile #offset button { width: 38px; height: 38px; font-size: 20px; }
+html.is-mobile #react-bar { opacity: 1; } html.is-mobile #react-bar button { width: min(42px, (var(--vw) - 46px) / 10); height: 42px; }
+html.is-mobile #toast { bottom: calc(70px + var(--sab)); font-size: 15px; white-space: normal; }
+html.is-mobile #bg img { filter: blur(48px) saturate(1.8) brightness(.7); }      /* 模糊半徑越大越吃 GPU，手機會燙 */
+
+html.is-mobile #qpanel { padding: calc(10px + var(--sat)) calc(14px + var(--sar)) 0 14px; }
+html.is-mobile #q-close { width: 44px; height: 44px; font-size: 17px; }
+html.is-mobile #q-input { min-height: 46px; font-size: 16px; }      /* 小於 16px，iPhone 點進去會自動放大整頁 */
+html.is-mobile .q-btns button { min-height: 46px; font-size: 16px; }
+html.is-mobile #q-list { padding-bottom: calc(14px + var(--sab)); overscroll-behavior: contain; }
+html.is-mobile #qpanel .rm { width: 44px; height: 44px; font-size: 16px; }
+html.is-mobile #qpanel .qt span { font-size: 15px; } html.is-mobile #qpanel .qt small, html.is-mobile #qpanel .qh { font-size: 13px; }
+
+@media (max-width: 680px) and (max-aspect-ratio: 1/1) {
+  html.is-mobile #qpanel { width: 100%; padding-left: 14px; border: 0; background: rgba(14, 14, 18, .96); }
+}
+/* 手機橫拿：左邊只放小封面和控制，整塊放得進 400 高 */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  html.is-mobile:not(.pip) #app { gap: 4vw; padding: calc(58px + var(--sat)) calc(16px + var(--sar)) calc(12px + var(--sab)) calc(16px + var(--sal)); }
+  html.is-mobile:not(.pip) #info { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px 14px; align-items: center; }
+  html.is-mobile:not(.pip) #cover { width: 88px; } html.is-mobile:not(.pip) #progress { grid-column: 1 / -1; }
+  html.is-mobile:not(.pip) #react-bar { left: auto; right: calc(12px + var(--sar)); transform: none; } html.is-mobile #offset { right: auto; left: calc(16px + var(--sal)); bottom: calc(10px + var(--sab)); }
+}
+
+/* ── LoL / Valorant ── */
+#lol { padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+html.is-mobile.mode-lol .fr-fab { right: calc(12px + var(--sar)); min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14px; opacity: .95; }
+html.is-mobile.mode-lol #react-bar { display: none; }      /* 位置讓給「桌遊」 */
+@media (max-width: 680px) and (max-aspect-ratio: 1/1) {      /* 整個 #lol 一起捲(重畫時捲動位置還在)，每個人改成好幾行 */
+  html:not(.pip) #lol { padding: 0 var(--sar) 0 var(--sal); }
+  html:not(.pip) #lol { display: block; overflow-y: auto; overscroll-behavior: contain; --row: 38px; font-size: 13.5px; }
+  html:not(.pip) #lol .lol-top, html:not(.pip) #lol .eog-banner { position: sticky; top: 0; z-index: 2; background-color: #0a1324; padding: calc(8px + var(--sat)) 12px 8px; }
+  html:not(.pip) #lol.valo .lol-top { background-color: #140c10; }
+  html:not(.pip) #lol .lol-top { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  html:not(.pip) #lol .lt-mid { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  html:not(.pip) #lol .lt-mid:empty { display: none; }
+  html:not(.pip) #lol .lol-idle { min-height: 100%; padding: 80px 24px; }
+  html:not(.pip) #lol .lol-idle-text { font-size: 20px; }
+  html:not(.pip) #lol .lol-body, html:not(.pip) #lol.valo .live-body, html:not(.pip) #lol.valo .eog-body { display: flex; flex-direction: column; gap: 10px; overflow: visible; padding: 10px 8px calc(66px + var(--sab)); }
+  html:not(.pip) #lol .teams, html:not(.pip) #lol.valo .v-teams .teams { display: flex; flex: none; flex-direction: column; gap: 10px; min-height: auto; }
+  html:not(.pip) #lol .team-h { padding: 5px 10px; }
+  html:not(.pip) #lol .lhead, html:not(.pip) #lol.valo .lhead { display: none; }
+  html:not(.pip) #lol .hdr-gold { display: inline; }
+  /* LoL 計時：一列兩個 */
+  html:not(.pip) #lol .objbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; padding: 10px 8px 0; }
+  html:not(.pip) #lol .obj { min-width: 0; max-width: none; gap: 7px; padding: 5px 9px; }
+  html:not(.pip) #lol .o-ic { font-size: 20px; }
+  html:not(.pip) #lol .o-t, html:not(.pip) #lol .obj.up .o-t { font-size: 17px; }
+  /* LoL 對局中：一人三行 —— 名字 / 戰績、牌位 / 補兵、裝備 / 身價 */
+  html:not(.pip) #lol .lrow { height: auto; gap: 3px 10px; padding: 7px 10px; grid-template-columns: 42px minmax(0, 1fr) auto; grid-template-areas: "ch nm kd" "ch pr cs" "sp it gd"; }
+  html:not(.pip) #lol .lrow .c-champ, html:not(.pip) #lol .erow .c-champ { grid-area: ch; }
+  html:not(.pip) #lol .c-spells, html:not(.pip) #lol .erow .c-spells { grid-area: sp; display: flex; flex-direction: row; justify-content: center; }
+  html:not(.pip) #lol .ph.spell { width: 19px; height: 19px; }
+  html:not(.pip) #lol .lrow .c-name { grid-area: nm; }
+  html:not(.pip) #lol .lrow .c-name .cn, html:not(.pip) #lol .erow .c-name .cn { display: none; }
+  html:not(.pip) #lol .lrow .c-kda { grid-area: kd; font-size: 1.1em; text-align: right; }
+  html:not(.pip) #lol .lrow .c-prof { grid-area: pr; display: flex; flex-direction: row; align-items: center; gap: 8px; }
+  html:not(.pip) #lol .lrow .c-cs { grid-area: cs; }
+  html:not(.pip) #lol .lrow .c-cs::after { content: ' 兵'; font-size: .8em; color: var(--mut); }
+  html:not(.pip) #lol .lrow .c-gold { grid-area: gd; }
+  html:not(.pip) #lol .c-items { grid-area: it; display: flex; }
+  html:not(.pip) #lol .ph.item { width: 22px; height: 22px; }
+  /* 下面依序：我的狀態與事件、聊天室、推薦出裝 */
+  html:not(.pip) #lol .side, html:not(.pip) #lol .lowrow { display: flex; flex: none; flex-direction: column; gap: 10px; }
+  html:not(.pip) #lol .lowrow .predict { display: flex; flex: none; }
+  html:not(.pip) #lol .chat ul, html:not(.pip) #lol .feed ul { max-height: 220px; }
+  html:not(.pip) #lol .chat ul { padding-bottom: 6px; }
+  html:not(.pip) #lol .predict .team-h { flex-direction: column; gap: 2px; }
+  html:not(.pip) #lol .esum { white-space: normal; }
+  html:not(.pip) #lol .pgrid { grid-template-columns: minmax(0, 1fr); }
+  html:not(.pip) #lol .rc-why { font-size: .85em; }
+  /* LoL 結算：名字 / 戰績、裝備 / 強化、六個數字 */
+  html:not(.pip) #lol .eog-banner { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+  html:not(.pip) #lol .eb-title { grid-column: 1; grid-row: 1; padding: 0; font-size: 26px; }
+  html:not(.pip) #lol .eb-meta { grid-column: 2; grid-row: 1; align-items: flex-end; }
+  html:not(.pip) #lol .eb-right { grid-column: 1 / -1; justify-content: flex-start; }
+  html:not(.pip) #lol .eb-right:not(:has(.badge)) { display: none; }
+  html:not(.pip) #lol .erow { height: auto; gap: 4px 4px; padding: 8px 10px; grid-template-columns: 42px repeat(6, minmax(0, 1fr)); grid-template-areas: "ch nm nm nm nm kd kd" "ch it it it it au au" "sp dm tk hl sh cc gd"; }
+  html:not(.pip) #lol .erow .c-name { grid-area: nm; padding-left: 4px; }
+  html:not(.pip) #lol .erow .c-kda { grid-area: kd; font-size: 1.1em; text-align: right; }
+  html:not(.pip) #lol .erow .c-items { padding-left: 4px; }
+  html:not(.pip) #lol .erow .c-augs { grid-area: au; display: flex; justify-content: flex-end; gap: 2px; }
+  html:not(.pip) #lol .erow .ph.aug { width: calc((100% - 8px) / 5); max-width: 20px; height: auto; aspect-ratio: 1; padding: 1px; }
+  html:not(.pip) #lol:not(.valo) .erow .c-dmg { grid-area: dm; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-dmg::before { content: '輸出'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol:not(.valo) .erow .c-taken { grid-area: tk; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-taken::before { content: '承受'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol:not(.valo) .erow .c-heal { grid-area: hl; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-heal::before { content: '治療'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol:not(.valo) .erow .c-shield { grid-area: sh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-shield::before { content: '護盾'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol:not(.valo) .erow .c-cc { grid-area: cc; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-cc::before { content: '控場'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol:not(.valo) .erow .c-gold { grid-area: gd; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1px; font-size: .92em; line-height: 1.25; text-align: center; }
+  html:not(.pip) #lol:not(.valo) .erow .c-gold::before { content: '金錢'; font-size: .8em; font-weight: 400; color: var(--mut); text-shadow: none; }
+  html:not(.pip) #lol .erow .dbar { width: 80%; height: 4px; }
+  /* 選角 / 讀取：一人一列，最近的對戰排成一排英雄頭像(綠底線 = 勝) */
+  html:not(.pip) #lol .cards, html:not(.pip) #lol .loading .cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  html:not(.pip) #lol .pcard { margin: 0; flex-direction: row; align-items: flex-start; gap: 12px; padding: 10px; text-align: left; }
+  html:not(.pip) #lol .ph.champ.big { width: 54px; height: 54px; }
+  html:not(.pip) #lol .pc-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: 3px 10px; }
+  html:not(.pip) #lol .pc-sub { justify-self: end; }
+  html:not(.pip) #lol .pc-mas { display: none; }
+  html:not(.pip) #lol .pc-rank, html:not(.pip) #lol .pc-wr, html:not(.pip) #lol .pc-games { grid-column: 1 / -1; }
+  html:not(.pip) #lol .rank { white-space: normal; flex-wrap: wrap; }
+  html:not(.pip) #lol .pc-games { font-size: .9em; }
+  html:not(.pip) #lol .pc-games ul { flex-direction: row; gap: 4px; overflow: hidden; }
+  html:not(.pip) #lol .pc-games .g { display: block; flex: 0 1 26px; padding: 0 0 3px; border: 0; border-bottom: 3px solid #888; border-radius: 4px; background: none; line-height: 0; }
+  html:not(.pip) #lol .pc-games .g.w { border-bottom-color: #3fb86a; }
+  html:not(.pip) #lol .pc-games .g.l { border-bottom-color: #e05a5a; }
+  html:not(.pip) #lol .pc-games .g > span:not(.ph) { display: none; }
+  html:not(.pip) #lol .pc-games .ph.champ.xs { width: 100%; height: auto; aspect-ratio: 1; }
+  /* Valorant 對局：名字 / 牌位、本季 / 近五場、五個數據 */
+  html:not(.pip) #lol.valo .lrow, html:not(.pip) #lol.valo .rrow { height: auto; gap: 3px 4px; padding: 7px 10px; grid-template-columns: 42px repeat(10, minmax(0, 1fr)); --row: 38px; }
+  html:not(.pip) #lol.valo .lrow .c-champ, html:not(.pip) #lol.valo .rrow .c-champ { grid-area: 1 / 1 / 3 / 2; }
+  html:not(.pip) #lol.valo .lrow .c-name, html:not(.pip) #lol.valo .rrow .c-name { grid-area: 1 / 2 / 2 / 7; padding-left: 4px; }
+  html:not(.pip) #lol.valo .lrow .c-name .cn, html:not(.pip) #lol.valo .rrow .c-name .cn { display: inline; }
+  html:not(.pip) #lol.valo .lrow .c-rank, html:not(.pip) #lol.valo .rrow .c-rank { grid-area: 1 / 7 / 2 / 12; display: flex; flex-direction: column; align-items: flex-end; gap: 0; }
+  html:not(.pip) #lol.valo .lrow .c-season, html:not(.pip) #lol.valo .rrow .c-season { grid-area: 2 / 2 / 3 / 9; padding-left: 4px; background: none; text-align: left; }
+  html:not(.pip) #lol.valo .lrow .c-season br { display: none; }
+  html:not(.pip) #lol.valo .lrow .c-season small.dim { margin-left: 6px; }
+  html:not(.pip) #lol.valo .rrow .ph.champ.xs { width: 32px; height: 32px; border-radius: 50%; }
+  html:not(.pip) #lol.valo .lrow .c-rec { grid-area: 2 / 9 / 3 / 12; justify-content: flex-end; background: none; }
+  html:not(.pip) #lol.valo .lrow .c-mode, html:not(.pip) #lol.valo .rrow .c-mode, html:not(.pip) #lol.valo .lrow .c-hist, html:not(.pip) #lol.valo .lrow .grp-r:not(.c-rec) { display: none; }
+  html:not(.pip) #lol.valo .lrow .c-kda.grp-c, html:not(.pip) #lol.valo .rrow .c-kda.grp-c { grid-area: 3 / 2 / 4 / 4; border-radius: 5px; }
+  html:not(.pip) #lol.valo .lrow .c-kda.grp-c::before, html:not(.pip) #lol.valo .rrow .c-kda.grp-c::before { content: 'KDA '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .lrow .c-acs.grp-c, html:not(.pip) #lol.valo .rrow .c-acs.grp-c { grid-area: 3 / 4 / 4 / 6; border-radius: 5px; }
+  html:not(.pip) #lol.valo .lrow .c-acs.grp-c::before, html:not(.pip) #lol.valo .rrow .c-acs.grp-c::before { content: 'ACS '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .lrow .c-adr.grp-c, html:not(.pip) #lol.valo .rrow .c-adr.grp-c { grid-area: 3 / 6 / 4 / 8; border-radius: 5px; }
+  html:not(.pip) #lol.valo .lrow .c-adr.grp-c::before, html:not(.pip) #lol.valo .rrow .c-adr.grp-c::before { content: 'ADR '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .lrow .c-hs.grp-c, html:not(.pip) #lol.valo .rrow .c-hs.grp-c { grid-area: 3 / 8 / 4 / 10; border-radius: 5px; }
+  html:not(.pip) #lol.valo .lrow .c-hs.grp-c::before, html:not(.pip) #lol.valo .rrow .c-hs.grp-c::before { content: '爆頭 '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .lrow .c-fb.grp-c, html:not(.pip) #lol.valo .rrow .c-fb.grp-c { grid-area: 3 / 10 / 4 / 12; border-radius: 5px; }
+  html:not(.pip) #lol.valo .lrow .c-fb.grp-c::before, html:not(.pip) #lol.valo .rrow .c-fb.grp-c::before { content: '首殺 '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .rk-cols { grid-template-columns: minmax(0, 1fr); }
+  html:not(.pip) #lol.valo .rk-cols .team + .team { border-left: 0; border-top: 6px solid rgba(0, 0, 0, .4); }
+  html:not(.pip) #lol.valo .team-h small { font-size: .75em; text-align: right; }
+  /* Valorant 比賽中：名字 / 戰績 / 錢、武器 / 爆頭殺 / 大招 */
+  html:not(.pip) #lol.valo .arow { gap: 3px 8px; padding: 6px 10px; grid-template-columns: 42px minmax(0, 1fr) 5.6em 5.6em; grid-template-areas: "ch nm kd mo" "ch wp hk ul"; }
+  html:not(.pip) #lol.valo .arow .c-champ { grid-area: ch; }
+  html:not(.pip) #lol.valo .arow .c-name { grid-area: nm; }
+  html:not(.pip) #lol.valo .arow .c-kda { grid-area: kd; }
+  html:not(.pip) #lol.valo .arow .c-money { grid-area: mo; }
+  html:not(.pip) #lol.valo .arow .c-wpn { grid-area: wp; }
+  html:not(.pip) #lol.valo .arow .c-hsk { grid-area: hk; }
+  html:not(.pip) #lol.valo .arow .c-ult { grid-area: ul; }
+  html:not(.pip) #lol.valo .arow .c-kd { display: none; }
+  html:not(.pip) #lol.valo .arow .c-hsk::before { content: '爆頭 '; font-size: .75em; color: var(--mut); }
+  html:not(.pip) #lol.valo .arow .c-wpn { text-align: left; }
+  html:not(.pip) #lol.valo .adv-tab, html:not(.pip) #lol.valo .adv-mid { display: flex; flex-direction: column; }
+  html:not(.pip) #lol.valo .adv-me { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+  html:not(.pip) #lol.valo .am-tiles { min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html:not(.pip) #lol.valo .am-rounds { grid-column: 1 / -1; }
+  html:not(.pip) #lol.valo .adv-feed { max-height: 260px; overflow-y: auto; font-size: .95em; }
+  /* Valorant 賽後：名字 / 戰績、牌位 / 多殺、五個數據 */
+  html:not(.pip) #lol.valo .erow { height: auto; gap: 3px 4px; padding: 7px 10px; grid-template-columns: 42px repeat(10, minmax(0, 1fr)); grid-template-areas: none; }
+  html:not(.pip) #lol.valo .erow .c-champ { grid-area: 1 / 1 / 3 / 2; }
+  html:not(.pip) #lol.valo .erow .c-name { grid-area: 1 / 2 / 2 / 9; }
+  html:not(.pip) #lol.valo .erow .c-kda { grid-area: 1 / 9 / 2 / 12; text-align: right; }
+  html:not(.pip) #lol.valo .erow .c-rank { grid-area: 2 / 2 / 3 / 8; padding-left: 4px; }
+  html:not(.pip) #lol.valo .erow .c-mk { grid-area: 2 / 8 / 3 / 12; display: flex; justify-content: flex-end; }
+  html:not(.pip) #lol.valo .erow .c-econ, html:not(.pip) #lol.valo .erow .c-ab { display: none; }
+  html:not(.pip) #lol.valo .erow .c-score { grid-area: 3 / 2 / 4 / 4; display: block; text-align: center; font-size: .92em; }
+  html:not(.pip) #lol.valo .erow .c-score::before { content: 'ACS '; font-size: .78em; color: var(--mut); }
+  html:not(.pip) #lol.valo .erow .c-dmg { grid-area: 3 / 4 / 4 / 6; display: block; text-align: center; font-size: .92em; }
+  html:not(.pip) #lol.valo .erow .c-dmg::before { content: 'ADR '; font-size: .78em; color: var(--mut); }
+  html:not(.pip) #lol.valo .erow .c-hs { grid-area: 3 / 6 / 4 / 8; display: block; text-align: center; font-size: .92em; }
+  html:not(.pip) #lol.valo .erow .c-hs::before { content: '爆頭 '; font-size: .78em; color: var(--mut); }
+  html:not(.pip) #lol.valo .erow .c-kast { grid-area: 3 / 8 / 4 / 10; display: block; text-align: center; font-size: .92em; }
+  html:not(.pip) #lol.valo .erow .c-kast::before { content: 'KAST '; font-size: .78em; color: var(--mut); }
+  html:not(.pip) #lol.valo .erow .c-fb { grid-area: 3 / 10 / 4 / 12; display: block; text-align: center; font-size: .92em; }
+  html:not(.pip) #lol.valo .erow .c-fb::before { content: '首殺 '; font-size: .78em; color: var(--mut); }
+  html:not(.pip) #lol.valo .eb-meta { flex-wrap: wrap; gap: 2px 12px; }
+  /* 點玩家看詳細 */
+  html:not(.pip) #lol.valo .vd-back { padding: calc(12px + var(--sat)) 10px calc(12px + var(--sab)); backdrop-filter: none; }
+  html:not(.pip) #lol.valo .vd-close { top: 6px; right: 6px; width: 44px; height: 44px; font-size: 16px; }
+  html:not(.pip) #lol.valo .vd-head { padding-right: 44px; }
+}
+@media (max-width: 1000px) and (min-aspect-ratio: 1/1) {      /* 橫拿或窄視窗：近 5 場只留勝敗，牌位表改成上下兩隊 */
+  html:not(.pip) #lol.valo .lrow .grp-r:not(.c-rec), html:not(.pip) #lol.valo .lrow.lhead span:nth-child(n+12) { display: none; }
+  html:not(.pip) #lol.valo .lrow { grid-template-columns: var(--row) minmax(6.5em, 1.2fr) minmax(6.5em, 1fr) minmax(6.5em, .9fr) 3em 3em 3em 3.2em 2.6em 3.6em; }
+  html:not(.pip) #lol.valo .rk-cols { grid-template-columns: minmax(0, 1fr); } html:not(.pip) #lol.valo .rk-cols .team + .team { border-left: 0; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {      /* 手機橫拿 */
+  html:not(.pip) #lol { --row: 29px; font-size: 12px; }
+  html:not(.pip) #lol .lol-body { overflow-y: auto; padding-bottom: 54px; } html:not(.pip) #lol .teams { flex: none; }
+}

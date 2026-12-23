@@ -2,29 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 import types
 
 import pytest
 
+from cogs import frontier as frontier_mod
 
-def _import_with_real_discord():
-    """避免 test_act_music / test_repeat 塞入的假 discord 影響載入。"""
-    keys = [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]
-    fake = {k: sys.modules[k] for k in keys} if keys and not getattr(sys.modules['discord'], '__file__', None) else {}
-    for k in fake:
-        del sys.modules[k]
-    try:
-        import cogs.frontier  # noqa: F401
-    finally:
-        if fake:
-            for k in [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]:
-                del sys.modules[k]
-            sys.modules.update(fake)
-    return cogs.frontier
-
-
-frontier_mod = _import_with_real_discord()
 FrontierCog = frontier_mod.FrontierCog
 
 GID = 9001
@@ -228,6 +211,8 @@ def test_play_action_resets_deadline(env):
 
     room = cog.rooms[CID]
     game = room['game']
+    while game.pending['kind'] != 'play':      # 有的角色抽牌時要先選(鐵路工、驛站長)，用逾時的預設動作跳過
+        game.timeout()
     cur_uid = game.current_uid
     cur_name = next(n for u, n in players if u == cur_uid)
     cur_p = next(p for p in game.players if p['uid'] == cur_uid)

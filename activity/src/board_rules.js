@@ -1,5 +1,6 @@
-// 桌遊的規則頁(📖 規則)。象棋、西洋棋在 board_rules_duel.js。
+// 桌遊的規則頁(📖 規則)。大老二、UNO 在 board_rules_cards.js，象棋、西洋棋在 board_rules_duel.js。
 // 牌表 / 角色表來自 board_rules_data.js(scripts/gen_board_rules.py 從 Python 產生，不要手改)。
+import { cardRules } from './board_rules_cards.js';
 import { duelRules } from './board_rules_duel.js';
 import { RULES_DATA as D } from './board_rules_data.js';
 
@@ -84,7 +85,9 @@ export const RULES = {
       ['事件牌堆', '<p>開啟後，從第 2 輪起每輪翻一張事件，影響所有人。最後一張固定是「最後的黃昏」：每人回合開始時扣 1 血。</p>'
         + table(['事件', '效果'], D.frontier_events.map((e) => [`${e.emoji} ${e.name}`, e.desc]))],
     ],
-  },  ...duelRules,
+  },
+  ...cardRules,
+  ...duelRules,
 };
 
 let box = null;

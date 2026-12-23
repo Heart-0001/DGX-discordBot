@@ -2,9 +2,12 @@
 // 協定見 tools/FRONTIER_PROTOCOL.md；透過 live.js 的 sendFrontier / onFrontier 收發。
 // ?mode=frontier&mock=1（可加 &exp=1）時改走 frontier_mock.js。
 
-import { sendFrontier, onFrontier } from './live.js';
+import { clock, sendFrontier, onFrontier } from './live.js';
 import { openRules } from './board_rules.js';
 import { mockFrontier, setMockFrontierPush } from './frontier_mock.js';
+import { isMobile, lockPortrait } from './phone.js';
+import { bellHtml, turn } from './turn_alert.js';
+import { isBad, picBack, picFailed } from './pic.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,18 +115,19 @@ const ART = {
   },
 };
 
-// 已確認失敗的圖檔網址快取（避免重繪時閃爍破圖）
-const badArt = new Set();
+// 載入失敗的圖先退回 emoji，pic.js 會在背景重抓、抓到了再補回來
+const artImg = (src) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-art-src="${esc(src)}">`;
+const artBack = picBack('fr-art-missing', artImg);
 
 const ROLE_EMOJI_MAP = { sheriff: '⭐', deputy: '🛡️', outlaw: '💀', renegade: '🎭' };
 
 function artHtml(src, fallbackEmoji = '', cls = '') {
   const hasFb = fallbackEmoji !== '' && fallbackEmoji != null;
   const fb = hasFb ? `<span class="fr-art-fb">${esc(fallbackEmoji)}</span>` : '';
-  if (!src || badArt.has(src)) {
-    return hasFb ? `<span class="fr-art-box ${cls} fr-art-missing">${fb}</span>` : '';
+  if (!src || isBad(src)) {
+    return hasFb ? `<span class="fr-art-box ${cls} fr-art-missing" data-pic="${esc(src || '')}">${fb}</span>` : '';
   }
-  return `<span class="fr-art-box ${cls}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-art-src="${esc(src)}">${fb}</span>`;
+  return `<span class="fr-art-box ${cls}">${artImg(src)}${fb}</span>`;
 }
 
 let panel = null;
@@ -157,6 +161,7 @@ const TRAIL_KIND = {
 };
 let judgeShow = null;          // {j, until} 判定結果顯示 5 秒
 let lastPlayFresh = false;
+let tipUid = null;               // 手機：正在看誰的角色說明
 let logsOpen = typeof window !== 'undefined' ? window.innerWidth > 680 : true;
 let errText = '';
 let errTimer = null;
@@ -339,10 +344,12 @@ function applyState(next) {
   if (panel && !panel.hidden) render();
 }
 
+const secsTo = (deadline) => deadline - Date.now() / 1000 - clock.skew;
 function updateFabBadge() {
   if (!fab) return;
-  const myTurn = !!state?.game?.pending?.for_me;
-  fab.classList.toggle('fr-fab-ping', myTurn);
+  const mine = state?.status === 'playing' && !!state.game?.pending?.for_me;
+  fab.classList.toggle('fr-fab-ping', mine);
+  turn('frontier', { mine, left: state?.deadline ? secsTo(state.deadline) : undefined, shown: !panel.hidden });
 }
 
 function build() {
@@ -362,6 +369,7 @@ function build() {
     <div class="fr-bg-layer" aria-hidden="true">${artHtml(ART.table_bg, '', 'fr-bg-img')}</div>
     <header class="fr-head">
       <div class="fr-title"><b>🤠 荒野槍聲</b><span id="fr-sub" class="fr-sub"></span></div>
+      <div id="fr-say" class="fr-say" role="status" aria-live="polite"></div>
       <div class="fr-head-r">
         <span id="fr-conn" class="fr-conn" role="status" aria-live="polite" hidden>⚠️ 連線中斷，重新連線中…</span>
         <span id="fr-timer" class="fr-timer" hidden></span>
@@ -369,7 +377,8 @@ function build() {
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
         <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="房主解散牌桌（所有人回到未開房）">解散</button>
-        <button id="fr-rules-btn" class="fr-btn fr-sm" title="完整規則">📖 規則</button>
+        ${bellHtml('fr-btn fr-sm')}
+        <button id="fr-rules-btn" class="fr-btn fr-sm" title="完整規則" aria-label="完整規則">📖<span>&nbsp;規則</span></button>
         <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
       </div>
     </header>
@@ -383,10 +392,9 @@ function build() {
   panel.addEventListener('error', (ev) => {
     const img = ev.target;
     if (!img || img.tagName !== 'IMG') return;
-    const src = img.dataset.artSrc;
-    if (src) badArt.add(src);
-    const box = img.closest('.fr-art-box');
-    if (box) box.classList.add('fr-art-missing');
+    const src = img.dataset.artSrc, box = img.closest('.fr-art-box');
+    if (!src || !box) return;
+    box.classList.add('fr-art-missing'); box.dataset.pic = src; picFailed(src, artBack);
   }, true);
 
   fab.onclick = () => (panel.hidden ? open() : close());
@@ -411,6 +419,7 @@ function build() {
 
 function open() {
   panel.hidden = false;
+  lockPortrait('frontier', true);
   document.documentElement.classList.add('fr-open');
   run('state');
   startTick();
@@ -419,6 +428,7 @@ function open() {
 
 function close() {
   panel.hidden = true;
+  lockPortrait('frontier', false);
   document.documentElement.classList.remove('fr-open');
   stopTick();
 }
@@ -440,7 +450,7 @@ function updateTimer() {
     if (modalEl) modalEl.hidden = true;
     return;
   }
-  const raw = dl - Date.now() / 1000;
+  const raw = secsTo(dl);
   const waiting = raw <= 0;
   const left = Math.max(0, Math.ceil(raw));
   const text = waiting ? '⏳ 等待中…' : `⏱ ${left}s`;
@@ -480,28 +490,31 @@ function roleBadgeHtml(role, roleName, roleEmoji, { peeked = false, prefix = '' 
   return `<span class="fr-role fr-r-${esc(role)}">${ic}<span>${esc(prefix)}${esc(roleName)}${pk}</span></span>`;
 }
 
-function equipChipHtml(eq, { clickable = false, usable = false, selected = false } = {}) {
+function equipTitle(eq) {
+  const off = eq.ready === false;
+  const note = eq.color === 'green' ? (off ? '（下回合起可用）' : '（可使用，點擊發動）') : (off ? '（夜襲失效中）' : '');
+  return `${eq.name}${eq.range ? `（射程 ${eq.range}）` : ''}${note}：${eq.desc}`;
+}
+const useAttrs = (eq, selected) => ` data-green-id="${eq.id}" role="button" tabindex="0" aria-pressed="${selected ? 'true' : 'false'}" aria-label="${esc(equipTitle(eq))}"`;
+
+function equipChipHtml(eq, { usable = false, selected = false } = {}) {
   const isGreen = eq.color === 'green';
   const cooling = isGreen && eq.ready === false;
   const disabledBlue = eq.color === 'blue' && eq.ready === false;
   const cls = `fr-eq${eq.key === 'jail' ? ' fr-eq-jail' : eq.key === 'keg' ? ' fr-eq-keg' : eq.subtype === 'weapon' ? ' fr-eq-wpn' : isGreen ? ' fr-eq-green' : ''}${cooling ? ' fr-eq-cool' : ''}${disabledBlue ? ' fr-eq-off' : ''}${usable ? ' fr-eq-usable' : ''}${selected ? ' fr-eq-sel' : ''}`;
   const stateTag = isGreen ? (cooling ? ' ⏳' : ' ✨') : (disabledBlue ? ' (失效)' : '');
   const ic = artHtml(ART.cards[eq.key] || '', eq.emoji || '🃏', 'fr-eq-ic');
-  const title = `${eq.name}${isGreen ? (cooling ? '（下回合起可用）' : '（可使用，點擊發動）') : (disabledBlue ? '（夜襲失效中）' : '')}：${eq.desc}`;
-  const attrs = clickable ? ` data-green-id="${eq.id}" role="button" tabindex="0" aria-pressed="${selected ? 'true' : 'false'}" aria-label="${esc(title)}"` : '';
-  return `<span class="${cls}"${attrs} title="${esc(title)}">${ic}<span>${esc(eq.name)}${eq.range ? `(${eq.range})` : ''}${stateTag}</span></span>`;
+  return `<span class="${cls}"${usable ? useAttrs(eq, selected) : ''} title="${esc(equipTitle(eq))}">${ic}<span>${esc(eq.name)}${eq.range ? `(${eq.range})` : ''}${stateTag}</span></span>`;
 }
 
-// 桌面上的裝備小牌：放在座位朝桌心那一側，依座位角度旋轉(牌底朝向玩家)
-function tableEquipsHtml(p, th) {
-  const eqs = p.equips || [];
-  if (!eqs.length) return '';
-  const rad = th * Math.PI / 180;
-  const cards = eqs.map((eq) => {
-    const cls = `fr-tcard${eq.color === 'green' ? ' fr-tc-green' : ' fr-tc-blue'}${eq.key === 'jail' ? ' fr-tc-jail' : eq.key === 'keg' ? ' fr-tc-keg' : ''}${eq.ready === false ? ' fr-tc-off' : ''}`;
-    return `<span class="${cls}" title="${esc(`${p.name}：${eq.name}${eq.range ? `(射程${eq.range})` : ''}：${eq.desc}`)}">${artHtml(ART.cards[eq.key] || '', eq.emoji || '🃏', 'fr-tc-art')}<b>${esc(eq.name)}</b></span>`;
+// 桌上的裝備牌：擺在主人面前、牌底朝著主人(方向在 frontier.css 依左 / 上 / 右排決定)。canUse = 我自己現在能發動的綠牌
+function tableEquipsHtml(p, canUse = () => false) {
+  const cards = (p.equips || []).map((eq) => {
+    const usable = canUse(eq);
+    const cls = `fr-tcard${eq.color === 'green' ? ' fr-tc-green' : ''}${eq.key === 'jail' ? ' fr-tc-jail' : eq.key === 'keg' ? ' fr-tc-keg' : ''}${eq.ready === false ? ' fr-tc-off' : ''}${usable ? ' fr-tc-use' : ''}${selectedGreenId === eq.id ? ' fr-tc-sel' : ''}`;
+    return `<span class="fr-tslot"><span class="${cls}"${usable ? useAttrs(eq, selectedGreenId === eq.id) : ''} title="${esc(`${p.name}：${equipTitle(eq)}`)}">${artHtml(ART.cards[eq.key] || '', eq.emoji || '🃏', 'fr-tc-art')}<b>${esc(eq.name)}</b></span></span>`;
   }).join('');
-  return `<div class="fr-tequips${p.is_me ? ' fr-tequips-me' : ''}" style="--cx:${Math.cos(rad).toFixed(3)};--cy:${Math.sin(rad).toFixed(3)};--rot:${(th - 90).toFixed(1)}deg">${cards}</div>`;
+  return `<div class="fr-tequips${p.is_me ? ' fr-tequips-me' : ''}">${cards}</div>`;
 }
 
 function hpDots(hp, maxHp) {
@@ -517,13 +530,14 @@ function hpDots(hp, maxHp) {
 function render() {
   const body = $('fr-body');
   const sub = $('fr-sub');
+  const say = $('fr-say');
   const autoWrap = $('fr-auto-wrap');
   if (!body) return;
 
   if (!state) {
-    sub.textContent = '連線中…';
+    sub.textContent = '連線中…'; say.innerHTML = '';
     lastRenderMode = 'none';
-    body.innerHTML = '<div class="fr-center"><p class="fr-muted">正在載入荒野槍聲…</p></div>';
+    body.innerHTML = '<div class="fr-loading"><p class="fr-muted">正在載入荒野槍聲…</p></div>';
     return;
   }
 
@@ -540,6 +554,7 @@ function render() {
   const saved = sameMode ? {
     bodyTop: body.scrollTop,
     tableTop: body.querySelector('.fr-felt-area')?.scrollTop ?? 0,
+    upperTop: body.querySelector('.fr-upper')?.scrollTop ?? 0,        // 手機是整個上半部一起捲
     handLeft: body.querySelector('.fr-hand')?.scrollLeft ?? 0,
     logAtNewest: (() => {
       const ul = body.querySelector('.fr-logs ul');
@@ -548,6 +563,7 @@ function render() {
     logTop: body.querySelector('.fr-logs ul')?.scrollTop ?? 0,
   } : null;
 
+  if (nextMode !== 'table') say.innerHTML = '';
   if (nextMode === 'lobby') {
     sub.textContent = state.status === 'lobby' ? `大廳 ${state.members.length}/${state.max_players} 人` : '尚未開房';
     renderLobby(body);
@@ -555,8 +571,7 @@ function render() {
     sub.textContent = `結算・${g.winner_name || ''}勝`;
     renderGameOver(body, g);
   } else if (nextMode === 'table') {
-    const ptext = g.phase === 'choose_char' ? '選擇角色中' : `第 ${g.round} 輪・存活 ${g.alive_count} 人`;
-    sub.textContent = ptext;
+    sub.innerHTML = g.phase === 'choose_char' ? '選擇角色中' : `<span>第 ${g.round} 輪</span><i>・</i><span>存活 ${g.alive_count} 人</span>`;
     renderTable(body, g);
   }
   lastRenderMode = nextMode;
@@ -565,6 +580,8 @@ function render() {
     body.scrollTop = saved.bodyTop;
     const tblScroll = body.querySelector('.fr-felt-area');
     if (tblScroll) tblScroll.scrollTop = saved.tableTop;
+    const upper = body.querySelector('.fr-upper');
+    if (upper) upper.scrollTop = saved.upperTop;
     const handEl = body.querySelector('.fr-hand');
     if (handEl) handEl.scrollLeft = saved.handLeft;
     const logEl = body.querySelector('.fr-logs ul');
@@ -583,8 +600,8 @@ function statsHtml(m) {
   if (!st) return '';
   const head = `<div class="fr-st-name">${esc(m.name)}</div>`;
   if (!st.games) return `<div class="fr-st-card">${head}<div class="fr-muted fr-st-line">還沒有戰績</div></div>`;
-  const best = st.best_char ? `<div class="fr-st-line">🏆 勝率最高 <b>${esc(st.best_char.name)}</b> <small>${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</small></div>` : '';
-  const top = st.top_char ? `<div class="fr-st-line">🎭 最常玩 <b>${esc(st.top_char.name)}</b> <small>${st.top_char.games} 場</small></div>` : '';
+  const best = st.best_char ? `<div class="fr-st-line">🏆 <span>勝率最高 </span><b>${esc(st.best_char.name)}</b> <small>${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</small></div>` : '';
+  const top = st.top_char ? `<div class="fr-st-line">🎭 <span>最常玩 </span><b>${esc(st.top_char.name)}</b> <small>${st.top_char.games} 場</small></div>` : '';
   return `<div class="fr-st-card">${head}<div class="fr-st-line">📊 <b>${st.wins}</b> 勝 <b>${st.games - st.wins}</b> 敗 <span class="fr-st-rate">${st.rate}%</span></div>${best}${top}</div>`;
 }
 
@@ -647,7 +664,7 @@ function renderLobby(body) {
       ${optBox}
       <div class="fr-actions">${actions}</div>
     </div>
-    ${statCards ? `<div class="fr-cardbox fr-statbox"><div class="fr-cb-h"><b>📊 戰績</b><small>電腦不算</small></div>${statCards}</div>` : ''}
+    ${statCards ? `<div class="fr-cardbox fr-statbox"><div class="fr-cb-h"><b>📊 戰績</b><small><span>🏆 勝率最高　🎭 最常玩　</span>電腦不算</small></div>${statCards}</div>` : ''}
     </div>
   </div>`;
 }
@@ -675,15 +692,17 @@ function getValidTargets(g) {
   return new Set(info.targets || []);
 }
 
-function seatAngle(i, n) { return 90 + (i + 1) * 360 / (n + 1); }
-
-function seatPosStyle(i, n) {
-  // 自己在正下方(90°)，其他人依出牌順序順時針(畫面上往左)繞一圈
-  const th = (90 + (i + 1) * 360 / (n + 1)) * Math.PI / 180;
-  return `--cx:${Math.cos(th).toFixed(3)};--cy:${Math.sin(th).toFixed(3)}`;
+// 對手照順時針繞桌坐：左排由下往上、上排由左到右、右排由上往下。每排幾個人依對手總數(8 = 我在旁觀)
+const SIDES = { 1: [0, 1, 0], 2: [1, 0, 1], 3: [1, 1, 1], 4: [1, 2, 1], 5: [2, 1, 2], 6: [2, 2, 2], 7: [2, 3, 2], 8: [3, 2, 3] };
+function seatsHtml(others, seatOpts) {
+  let i = 0;
+  return (SIDES[others.length] || SIDES[1]).map((n, k) => {
+    const spots = others.slice(i, i += n).map((p) => `<div class="fr-spot">${playerSeatHtml(p, seatOpts(p))}${tableEquipsHtml(p)}</div>`).join('');
+    return n ? `<div class="fr-side fr-side-${'ltr'[k]}" data-n="${n}">${spots}</div>` : '';
+  }).join('');
 }
 
-function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, pos = '' } = {}) {
+function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, col2 = false } = {}) {
   const roleTag = roleBadgeHtml(p.role, p.role_name, p.role_emoji, { peeked: p.peeked });
   const charAv = p.char ? artHtml(ART.chars[p.char.key] || '', p.char.emoji, 'fr-char-av') : artHtml('', '？', 'fr-char-av');
   const charName = p.char ? esc(p.char.full_name) : '選角中…';
@@ -691,11 +710,11 @@ function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, pos = '' }
   const equips = (p.equips || []).map((eq) => equipChipHtml(eq)).join('');
   const smokeTag = p.smoke_active ? '<span class="fr-smoke-tag" title="煙霧彈：距離 +2">💨+2</span>' : '';
   const threeTag = isThreeTarget ? '<span class="fr-tgt-badge">🎯你的目標</span>' : '';
-  const cls = `fr-seat${p.is_turn ? ' fr-turn' : ''}${p.alive ? '' : ' fr-dead'}${isTarget ? ' fr-target' : ''}`;
+  const cls = `fr-seat${tipUid === p.uid ? ' fr-tip-on' : ''}${p.is_turn ? ' fr-turn' : ''}${p.alive ? '' : ' fr-dead'}${isTarget ? ' fr-target' : ''}`;
   const distTag = p.alive && p.distance != null ? `<span class="fr-dist" title="與你的距離">距離 ${p.distance}</span>` : '';
   const deadTag = p.alive ? '' : '<span class="fr-dead-tag">陣亡</span>';
   const targetA11y = isTarget ? ` role="button" tabindex="0" aria-label="${esc(`指定目標 ${p.name}`)}"` : '';
-  return `<div class="${cls}${pos.includes('--cy:-') ? ' fr-seat-up' : ''}" style="${pos}" data-target-uid="${esc(p.uid)}"${targetA11y}>
+  return `<div class="${cls}${col2 ? ' fr-col2' : ''}" data-target-uid="${esc(p.uid)}"${targetA11y}>
     <div class="fr-shead">
       ${charAv}
       <div class="fr-shead-txt">
@@ -711,7 +730,8 @@ function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, pos = '' }
     </div>
     ${equips ? `<div class="fr-eqs">${equips}</div>` : ''}
     ${isTarget ? '<div class="fr-tgt-hint">點擊指定</div>' : ''}
-    ${p.char ? `<div class="fr-seat-tip" role="tooltip"><b>${esc(p.char.full_name)}</b>（${p.char.hp ?? p.max_hp} 血）<span>${esc(p.char.desc)}</span></div>` : ''}
+    ${p.char ? `<div class="fr-seat-tip" role="tooltip"><b>${esc(p.char.full_name)}</b>（${p.char.hp ?? p.max_hp} 血）<span>${esc(p.char.desc)}</span>
+      ${(p.equips || []).map((eq) => `<span class="fr-tip-eq"><b>${esc(eq.name)}</b>${eq.range ? `（射程 ${eq.range}）` : ''}：${esc(eq.desc)}</span>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -806,15 +826,15 @@ function renderTable(body, g) {
       : (otherLabelMap[g.pending.kind] || '等待中…');
     statusBar = `<div class="fr-bar${isMine ? ' fr-bar-me' : ''}">${isMine ? `<b>${esc(text)}</b>` : esc(text)}</div>`;
   }
-
+  $('fr-say').innerHTML = statusBar;
 
   const logsHtml = (g.logs || []).slice(-40).reverse().map((l) => `<li>${esc(l)}</li>`).join('');
 
   const handHtml = (g.my_hand || []).map((c) => {
     const can = abilityMode === 'cycle_one' ? true : (isMyPlay && !abilityMode && !!playableMap[String(c.id)]?.playable);
     const sel = selectedCardId === c.id || zoomCardId === c.id;
-    return cardHtml(c, { playable: can, selected: sel, attrs: `data-card-id="${c.id}"` });
-  }).join('');
+    return `<div class="fr-slot">${cardHtml(c, { playable: can, selected: sel, attrs: `data-card-id="${c.id}"` })}</div>`;
+  }).join('') || `<span class="fr-muted fr-nohand">${me ? (me.alive ? '沒有手牌' : '💀 你陣亡了，留下來看結果吧') : '👀 你在旁邊看這一局'}</span>`;
 
   const myRoleInfo = g.my_role
     ? roleBadgeHtml(g.my_role, g.my_role_name, null, { prefix: '你的身分：' })
@@ -836,11 +856,8 @@ function renderTable(body, g) {
     : '';
 
   const instantGreenSet = new Set(g.my_instant_greens || []);
-  const myEquipsHtml = (me?.equips || []).map((eq) => {
-    const isGreen = eq.color === 'green';
-    const usable = isGreen && ((isMyPlay && !!greenMap[String(eq.id)]?.usable) || (!isMyPlay && instantGreenSet.has(eq.id)));
-    return equipChipHtml(eq, { clickable: usable, usable, selected: selectedGreenId === eq.id });
-  }).join('');
+  const canUse = (eq) => eq.color === 'green' && (isMyPlay ? !!greenMap[String(eq.id)]?.usable : instantGreenSet.has(eq.id));
+  const myEquipsHtml = (me?.equips || []).map((eq) => equipChipHtml(eq, { usable: canUse(eq), selected: selectedGreenId === eq.id })).join('');
 
   const meCharAv = me?.char ? artHtml(ART.chars[me.char.key] || '', me.char.emoji, 'fr-char-av') : '';
   const selfRow = me ? `<div class="fr-me-zone">
@@ -870,7 +887,7 @@ function renderTable(body, g) {
     if (!isMyPlay) foot = '<span class="fr-zoom-note">再點一次手牌縮回</span>';
     else if (!zi?.playable) foot = `<span class="fr-zoom-note">${esc(zi?.reason || '這張牌現在不能打出')}</span>`;
     else if (['none', 'self'].includes(zi.target_mode)) foot = `<button class="fr-btn fr-gold" data-zoom-play="${zc.id}">🃏 出牌</button>`;
-    else foot = '<span class="fr-zoom-note">👉 點選桌上高亮的玩家當目標</span>';
+    else foot = '<span class="fr-zoom-note fr-note-tgt">👉 點選桌上高亮的玩家當目標</span>';
     zoomHtml = `<div class="fr-zoom" data-zoom-for="${zc.id}">${cardHtml(zc, { playable: true, interactive: false })}<div class="fr-zoom-foot">${foot}</div></div>`;
   }
   let marketHtml = '';
@@ -899,19 +916,18 @@ function renderTable(body, g) {
     ? `<div class="fr-lp-card${lastPlayFresh ? ' fr-lp-new' : ''}">${cardHtml(lp.card, { playable: true, interactive: false })}</div>`
     : `<div class="fr-lp-card"><div class="fr-deck-back">${artHtml(ART.back, '', 'fr-back-art')}</div></div>`;
 
-  body.innerHTML = `<div class="fr-table fr-round">
+  body.innerHTML = `<div class="fr-table${isMyPlay ? '' : ' fr-idle'}">
     <div class="fr-upper">
     <div class="fr-logs${logsOpen ? '' : ' fr-logs-closed'}">
-      <button class="fr-logs-h" data-ui="toggle-logs" aria-expanded="${logsOpen}">📜 事件紀錄 <span>${logsOpen ? '▾' : '▸'}</span></button>
+      <button class="fr-logs-h" data-ui="toggle-logs" aria-expanded="${logsOpen}"><b>📜 事件紀錄</b><em>${esc((g.logs || []).at(-1) || '還沒有紀錄')}</em><span>${logsOpen ? '▾' : '▸'}</span></button>
       ${logsOpen ? `<ul>${logsHtml}</ul>` : ''}
     </div>
     <div class="fr-upper-main">
     <div class="fr-topbars">${eventBar}${statusBar}${marketHtml}</div>
-    <div class="fr-felt-area">
+    <div class="fr-felt-area${others.length % 2 ? ' fr-odd' : ''}">
       <div class="fr-felt"></div>
-      ${others.map((p, i) => playerSeatHtml(p, { isTarget: targets.has(p.uid), isThreeTarget: g.is_three_player && p.uid === g.my_target_uid, pos: seatPosStyle(i, others.length) })).join('')}
-      ${others.map((p, i) => tableEquipsHtml(p, seatAngle(i, others.length))).join('')}
-      ${me ? tableEquipsHtml(me, 90) : ''}
+      ${seatsHtml(others, (p) => ({ isTarget: targets.has(p.uid), isThreeTarget: g.is_three_player && p.uid === g.my_target_uid, col2: (others.indexOf(p) + others.length) % 2 === 1 }))}
+      ${me ? tableEquipsHtml(me, canUse) : ''}
       ${judgeShow && Date.now() < judgeShow.until ? `<div class="fr-judge ${judgeShow.j.ok ? 'fr-judge-ok' : 'fr-judge-bad'}">
         <div class="fr-judge-h">🎲 ${esc(judgeShow.j.name)} 的${({ jail: '牢房', keg: '火藥桶', cover: '掩體' })[judgeShow.j.kind] || ''}判定</div>
         ${cardHtml(judgeShow.j.card, { playable: true, interactive: false })}
@@ -919,7 +935,7 @@ function renderTable(body, g) {
       </div>` : ''}
       <div class="fr-center">
         ${centerCard}
-        <div class="fr-lp-cap">${lpCaption}</div>
+        <div class="fr-lp-cap">${lpCaption}</div>${lp ? `<p class="fr-lp-desc">${esc(lp.card.desc)}</p>` : ''}
         <div class="fr-center-piles"><span>🂠 牌堆 <b>${g.deck_count}</b></span><span>🗑️ 棄牌 <b>${g.discard_count}</b></span></div>
       </div>
     </div>
@@ -929,7 +945,7 @@ function renderTable(body, g) {
     <div class="fr-bottom-row">
       <div class="fr-bottom${selfAsTarget ? ' fr-target' : ''}"${selfAsTarget ? ` data-target-uid="${esc(me.uid)}" role="button" tabindex="0" aria-label="${esc(`指定自己 ${me.name}`)}"` : ''}>
         ${selfRow}
-        <div class="fr-hand">${handHtml || '<span class="fr-muted fr-nohand">沒有手牌</span>'}</div>
+        <div class="fr-hand">${handHtml}</div>
         ${playBtns}
       </div>
     </div>
@@ -979,6 +995,9 @@ function seatElFor(uid) {
   return document.querySelector(`#fr-body .fr-seat[data-target-uid="${CSS.escape(String(uid))}"]`);
 }
 
+// 畫面放大幾倍(1280×720 = 1)，給 SVG 和用程式算的位置用
+const unit = () => parseFloat(getComputedStyle(panel).getPropertyValue('--u')) || 1;
+
 function placeTrail() {
   let svg = document.getElementById('fr-trail');
   if (!trailShow || Date.now() >= trailShow.until || !panel) { if (svg) svg.remove(); return; }
@@ -986,7 +1005,7 @@ function placeTrail() {
   if (!a) { if (svg) svg.remove(); return; }
   const pr = panel.getBoundingClientRect();
   const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2 - pr.left, r.top + r.height / 2 - pr.top]; };
-  const [x1, y1] = ctr(a);
+  const [x1, y1] = ctr(a), u = unit();
   const segs = trailShow.tos.map((u) => seatElFor(u)).filter(Boolean).map((el) => {
     const [x2, y2] = ctr(el);
     return { x2, y2, d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}` };
@@ -1004,7 +1023,7 @@ function placeTrail() {
     }
   }
   const lx = segs.length === 1 ? (x1 + segs[0].x2) / 2 : x1;
-  const ly = segs.length === 1 ? (y1 + segs[0].y2) / 2 : y1 - 46;
+  const ly = segs.length === 1 ? (y1 + segs[0].y2) / 2 : y1 - 46 * u;
   if (!svg || trailShow.fresh || svg.dataset.n !== String(segs.length)) {
     if (svg) svg.remove();
     trailShow.fresh = false;
@@ -1016,14 +1035,14 @@ function placeTrail() {
     svg.innerHTML = segs.map((sg) => help
       ? `<path class="fr-trail-line" d="${sg.d}"/>
       <text class="fr-trail-heart" text-anchor="middle" dominant-baseline="middle">💚<animateMotion dur="1.2s" repeatCount="indefinite" path="${sg.d}"/></text>
-      <circle class="fr-trail-hit" r="16" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`
+      <circle class="fr-trail-hit" r="${16 * u}" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`
       : `<path class="fr-trail-line" d="${sg.d}"/>
-      <circle class="fr-trail-bullet" r="6"><animateMotion dur="0.5s" repeatCount="indefinite" path="${sg.d}"/></circle>
-      <circle class="fr-trail-hit" r="16" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`).join('')
+      <circle class="fr-trail-bullet" r="${6 * u}"><animateMotion dur="0.5s" repeatCount="indefinite" path="${sg.d}"/></circle>
+      <circle class="fr-trail-hit" r="${16 * u}" cx="${sg.x2.toFixed(1)}" cy="${sg.y2.toFixed(1)}"/>`).join('')
       + `<text class="fr-trail-label" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(trailShow.label)}</text>`
       + (retSeg ? `<path class="fr-trail-ret" d="${retSeg.d}"/>
-        <g class="fr-trail-card"><rect x="-11" y="-15" width="22" height="30" rx="3"/><animateMotion dur="1.1s" begin="0.7s" repeatCount="indefinite" path="${retSeg.d}"/></g>
-        <text class="fr-trail-label fr-trail-ret-label" x="${lx.toFixed(1)}" y="${(ly + 26).toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(trailShow.ret.text)}</text>` : '');
+        <g class="fr-trail-card" visibility="hidden"><set attributeName="visibility" to="visible" begin="0.7s"/><rect x="${-11 * u}" y="${-15 * u}" width="${22 * u}" height="${30 * u}" rx="${3 * u}"/><animateMotion dur="1.1s" begin="0.7s" repeatCount="indefinite" path="${retSeg.d}"/></g>
+        <text class="fr-trail-label fr-trail-ret-label" x="${lx.toFixed(1)}" y="${(ly + 26 * u).toFixed(1)}" text-anchor="middle" dominant-baseline="middle">${esc(trailShow.ret.text)}</text>` : '');
     panel.appendChild(svg);
   } else {
     const lines = svg.querySelectorAll('.fr-trail-line');
@@ -1051,10 +1070,9 @@ function placeZoom() {
   const w = z.offsetWidth;
   const cw = z.querySelector('.fr-card')?.offsetWidth || w;
   // 放大的牌對齊原本那張的正上方，出牌按鈕凸在右邊
-  let left = r.left + r.width / 2 - cw / 2 - h.left;
-  left = Math.max(6, Math.min(h.width - w - 6, left));
-  z.style.left = `${left}px`;
-  z.style.bottom = `${h.bottom - r.top + 6}px`;
+  const gap = 6 * unit();
+  z.style.left = `${Math.max(gap, Math.min(h.width - w - gap, r.left + r.width / 2 - cw / 2 - h.left))}px`;
+  z.style.bottom = `${h.bottom - r.top + gap}px`;
 }
 
 function renderOverlay() {
@@ -1286,6 +1304,11 @@ function onPanelClick(ev) {
     else if (zoneModal) { zoneModal = null; renderOverlay(); }
     return;
   }
+
+  // 手機沒有滑鼠：點對手看他的角色和裝備，再點任何地方就收起來(點的是可以指定的目標就照樣指定)
+  const seat = ev.target.closest('.fr-seat');
+  const tip = isMobile && seat && !seat.classList.contains('fr-target') && tipUid !== seat.dataset.targetUid ? seat.dataset.targetUid : null;
+  if (tip !== tipUid) { tipUid = tip; for (const el of panel.querySelectorAll('.fr-seat')) el.classList.toggle('fr-tip-on', el.dataset.targetUid === tip); }
 
   const opBtn = ev.target.closest('[data-op]');
   if (opBtn && !opBtn.disabled) {

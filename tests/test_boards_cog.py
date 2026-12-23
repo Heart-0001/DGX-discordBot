@@ -5,35 +5,15 @@ import asyncio
 
 import pytest
 
+from cogs import boards
 from tests.test_frontier_cog import CID, GID, FakeAct, FakeBot, FakeWS
-
-
-def _load():
-    import sys
-    keys = [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]
-    fake = {k: sys.modules[k] for k in keys} if keys and not getattr(sys.modules['discord'], '__file__', None) else {}
-    for k in fake:
-        del sys.modules[k]
-    try:
-        import cogs.boards as b
-    finally:
-        if fake:
-            for k in [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]:
-                del sys.modules[k]
-            sys.modules.update(fake)
-    return b
-
-
-boards = _load()
 
 
 @pytest.fixture
 def cog(tmp_path, monkeypatch):
     monkeypatch.setattr(boards, 'DATA_FILE', str(tmp_path / 'b.json'))
     monkeypatch.setattr(boards, 'STATS_FILE', str(tmp_path / 's.json'))
-    monkeypatch.setattr(boards, 'BOT_DELAY', 0)
-    monkeypatch.setattr(boards, 'EVENT_PAUSE', 0)
-    monkeypatch.setattr(boards, 'BOT_FAST', 0)
+    monkeypatch.setattr(boards, 'SPEED', 0)
     act = FakeAct()
     c = boards.BoardsCog(FakeBot(act))
     for u in (5001001, 5001002):
@@ -78,7 +58,7 @@ def test_lobby_flow(cog):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7)])
+@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5)])
 def test_full_game_with_away_human_and_reload(cog, game, n):
     """真人不動 → 逾時兩次後電腦代打 → 打完計入戰績；中途重開 bot 能接著打。"""
     async def go():
@@ -98,7 +78,7 @@ def test_full_game_with_away_human_and_reload(cog, game, n):
             g = room['game']
             if g.phase == 'gameover':
                 break
-            if cog._bot_uid(room) is None:                                # 輪到真人：讓時間到
+            if cog._next_bot(room) is None:                               # 輪到真人：讓時間到
                 await cog._timeout(key, g, g.step_seq, 0)
             t = cog._bots.get(key)
             if t:
@@ -304,4 +284,114 @@ def test_duel_clock_survives_restart(cog):
         await cog2._timeout(key, g, g.step_seq, 0)                        # 超時判負
         assert g.phase == 'gameover' and len(g.s['winners']) == 1
         await cog2.cog_unload()
+    asyncio.run(go())
+
+
+# ── 大老二 / UNO：累計分數、沒輪到也能做的事 ──
+def test_totals_add_up_and_reset(cog):
+    async def go():
+        nonlocal cog
+        key = ('bigtwo', CID)
+        await call(cog, A, 'join', 'bigtwo')
+        await call(cog, B, 'join', 'bigtwo')
+        await call(cog, A, 'add_bot', 'bigtwo')
+        want = {str(A): 0, str(B): 0, '1': 0}
+        seats = None
+        for _ in range(3):
+            assert (await call(cog, B, 'start', 'bigtwo'))['ok'] == (seats is not None)       # 第一局只有房主能開；再來一局誰按都行
+            if seats is None:
+                assert (await call(cog, A, 'start', 'bigtwo'))['ok']
+            room = cog.rooms[key]
+            g = room['game']
+            assert seats in (None, [p['uid'] for p in g.players])                               # 同一群人坐原位
+            seats = [p['uid'] for p in g.players]
+            while g.phase != 'gameover':
+                if cog._next_bot(room) is None:
+                    uid = g.pending_uids()[0]
+                    assert (await call(cog, uid, 'act', 'bigtwo', seq=g.step_seq, action=g.bot_action(g.seat_of(uid))))['ok']
+                await asyncio.wait_for(cog._bots[key], 5) if key in cog._bots else None
+            for u, x in g.points().items():
+                want[str(u)] += x
+            v = (await call(cog, A, 'state', 'bigtwo'))['data']
+            assert v['scored'] and {m['uid']: m['total'] for m in v['members']} == want and sum(want.values()) == 0
+        cog2 = boards.BoardsCog(cog.bot)                                                        # 重啟後分數還在
+        await cog.cog_unload()
+        cog = cog2
+        await call(cog, A, 'lobby', 'bigtwo')
+        v = (await call(cog, A, 'state', 'bigtwo'))['data']
+        assert v['status'] == 'lobby' and {m['uid']: m['total'] for m in v['members']} == want   # 回大廳也還在
+        assert not (await call(cog, B, 'reset', 'bigtwo'))['ok']
+        v = (await call(cog, A, 'reset', 'bigtwo'))['data']
+        assert not any(m['total'] for m in v['members']) and cog.stats['bigtwo'][str(A)]['games'] == 3
+        assert not (await call(cog, A, 'state', 'harbor'))['data']['scored']
+        await cog.cog_unload()
+    asyncio.run(go())
+
+
+def uno_table(cog, hands, top='r5', **opts):
+    """真人 A 坐 0 號、電腦坐後面，指定手牌。"""
+    from tests.test_uno import mk
+    g = mk(hands, top, **opts)
+    for i, p in enumerate(g.players):
+        p['uid'] = A if i == 0 else B if i == 1 and opts.get('two') else i
+    return g
+
+
+async def uno_room(cog, g, monkeypatch, speed):
+    await call(cog, A, 'join', 'uno')
+    for _ in g.players[1:]:
+        await call(cog, A, 'add_bot', 'uno')
+    await call(cog, A, 'start', 'uno')
+    room = cog.rooms[('uno', CID)]
+    room['game'] = g
+    g._plan()
+    monkeypatch.setattr(boards, 'SPEED', speed)
+    return room
+
+
+def test_bot_catches_but_waits_for_the_human(cog, monkeypatch):
+    """忘了喊 UNO：電腦會抓，但先留時間；補喊了就不抓。"""
+    from games.uno import UnoGame
+    from tests.test_uno import find
+
+    async def go():
+        caught = saved = 0
+        for shout in (False, True):
+            for seed in range(6):
+                g = uno_table(cog, ['r1 r2', 'g1 g2 g3', 'y1 y2 y3'])
+                g.rng.seed(seed)
+                room = await uno_room(cog, g, monkeypatch, 0.02)
+                assert (await call(cog, A, 'act', 'uno', seq=g.step_seq, action={'card': find(g, 0, 'r1')}))['ok']
+                assert g.s['open'] == 0 and g.bot_wait() > 2
+                if shout:
+                    r = await call(cog, A, 'act', 'uno', seq=0, action={'action': 'uno'})        # 畫面慢一步也收
+                    assert r['ok'] and g.s['open'] is None and g.bot_extra() is None
+                await asyncio.wait_for(cog._bots[('uno', CID)], 5)                               # 電腦打到又輪到 A
+                assert room['game'] is g and isinstance(g, UnoGame)
+                n = len(g.players[0]['hand'])
+                caught += not shout and n >= 3
+                saved += shout and any(a['do'] == 'catch' for a in g.s['acts'])
+                await call(cog, A, 'disband', 'uno')
+        assert 0 < caught < 6 and saved == 0
+        await cog.cog_unload()
+    asyncio.run(go())
+
+
+def test_wait_restarts_when_someone_acts(cog, monkeypatch):
+    """電腦停頓到一半有人搶出：重新算停頓，不會馬上接著抓人。"""
+    from tests.test_uno import find
+
+    async def go():
+        g = uno_table(cog, ['r5 r1 r5', 'g1 g2 g3', 'y1 y2 y3'], top='r9', jump=True)
+        await uno_room(cog, g, monkeypatch, 0.1)
+        assert (await call(cog, A, 'act', 'uno', seq=g.step_seq, action={'card': find(g, 0, 'r5')}))['ok']
+        await asyncio.sleep(0.08)                                                                # 電腦 1 號正在停頓(0.13 秒)
+        r = await call(cog, A, 'act', 'uno', seq=0, action={'action': 'jump', 'card': find(g, 0, 'r5')})
+        assert r['ok'] and g.s['open'] == 0
+        await asyncio.sleep(0.12)
+        assert g.s['open'] == 0 and g.pending['seats'] == [1]                                    # 還在等我喊
+        assert (await call(cog, A, 'act', 'uno', seq=0, action={'action': 'uno'}))['ok'] and g.players[0]['uno']
+        r = await call(cog, A, 'act', 'uno', seq=0, action={'draw': True})                       # 一般動作還是要看步驟對不對
+        assert not r['ok'] and '再按一次' in r['error']
+        await cog.cog_unload()
     asyncio.run(go())

@@ -2,6 +2,7 @@
 // 沒登入(或機器人沒設 client secret)也看得到佇列，只是按鈕停用。
 
 import { mockFun } from './fun_mock.js';
+import { isMobile, keepAlive } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
 const EMOJIS = ['👍', '😂', '🔥', '😭', '❤️', '🎉', '👏', '💀', '🤯', '😎'];
@@ -22,6 +23,7 @@ const frHandlers = { push: null, auth: null, conn: null };
 const frPending = new Map();    // id → {resolve, reject, timer}
 let frSeq = 0;
 export const isMock = MOCK;
+export const clock = { skew: 0 };      // 伺服器時間 - 這台的時間(秒)，每次收到桌遊狀態就校正；倒數都要加上它，電腦時間不準也不會亂
 export const getMe = () => (MOCK ? '測試員' : me);
 export function onFun(h) { Object.assign(funHandlers, h); }
 export function onFrontier(h) { Object.assign(frHandlers, h); }
@@ -122,6 +124,16 @@ export function startLive(guildId, channelId) {
   buildReactBar();
   bindQueue();
   connect();
+  keepAlive(() => ws, () => { down(); connect(); }, () => sendBoard('', 'hub').catch(() => {}));
+}
+
+// 斷線：等回覆的請求全部退回，畫面才不會一直停在「處理中」
+function down() {
+  if (frHandlers.conn) frHandlers.conn(false);
+  for (const pending of [funPending, frPending, bdPending]) {
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('連線中斷，請再試一次')); }
+    pending.clear();
+  }
 }
 
 function connect() {
@@ -150,9 +162,7 @@ function connect() {
   };
   sock.onclose = () => {
     if (ws !== sock) return;
-    if (frHandlers.conn) frHandlers.conn(false);
-    for (const [id, p] of funPending) { clearTimeout(p.timer); p.reject(new Error('連線中斷，請再試一次')); funPending.delete(id); }
-    for (const [id, p] of frPending) { clearTimeout(p.timer); p.reject(new Error('連線中斷，請再試一次')); frPending.delete(id); }
+    down();
     setTimeout(connect, 2000);
   };
 }
@@ -208,7 +218,7 @@ function bindQueue() {
   if (bindQueue.done) return;
   bindQueue.done = true;
   const panel = $('qpanel');
-  $('q-fab').onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden && me) $('q-input').focus(); };
+  $('q-fab').onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden && me && !isMobile) $('q-input').focus(); };      // 手機一點就跳鍵盤會蓋住清單
   $('q-close').onclick = () => { panel.hidden = true; };
   const add = (next) => {
     const q = $('q-input').value.trim();

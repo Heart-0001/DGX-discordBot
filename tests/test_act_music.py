@@ -4,42 +4,13 @@ import os
 import sys
 import types
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-# 跟 test_repeat 一樣：沒有 bot token 也能 import MusicCog
-discord_stub = types.ModuleType('discord')
-discord_stub.PCMVolumeTransformer = MagicMock
-discord_stub.FFmpegPCMAudio = MagicMock
-discord_stub.Color = MagicMock()
-discord_stub.Embed = MagicMock
-discord_stub.VoiceClient = MagicMock
-discord_stub.Interaction = MagicMock
-ext_stub = types.ModuleType('discord.ext')
-commands_stub = types.ModuleType('discord.ext.commands')
+import discord
 
-
-class _CogStub:
-    @staticmethod
-    def listener(*args, **kwargs):
-        return lambda fn: fn
-
-
-commands_stub.Cog = _CogStub
-commands_stub.Bot = MagicMock
-app_commands_stub = types.ModuleType('discord.app_commands')
-app_commands_stub.command = lambda *a, **k: (lambda fn: fn)
-app_commands_stub.describe = lambda *a, **k: (lambda fn: fn)
-discord_stub.app_commands = app_commands_stub
-ext_stub.commands = commands_stub
-sys.modules.setdefault('discord', discord_stub)
-sys.modules.setdefault('discord.ext', ext_stub)
-sys.modules.setdefault('discord.ext.commands', commands_stub)
-sys.modules.setdefault('discord.app_commands', app_commands_stub)
-sys.modules.setdefault('ytmusicapi', MagicMock())
-
-from cogs.music import MusicCog  # noqa: E402
+from cogs.music import MusicCog
 
 
 CH = {n: types.SimpleNamespace(id=i, name=n) for i, n in enumerate(('vc1', 'vc2'), 1)}
@@ -52,12 +23,14 @@ def song(n: int) -> dict:
 
 def setup_cog(playing=True, paused=False, bot_channel='vc1'):
     bot = MagicMock()
-    cog = MusicCog(bot)
+    with patch('cogs.music.YTMusic'):
+        cog = MusicCog(bot)
     guild = MagicMock()
     guild.id = 1
     vc = MagicMock()
     vc.is_playing.return_value = playing and not paused
     vc.is_paused.return_value = paused
+    vc.source = MagicMock(spec=discord.PCMVolumeTransformer)
     vc.channel = CH.get(bot_channel)
     guild.voice_client = vc if bot_channel else None
     bot.get_guild.return_value = guild

@@ -1,29 +1,11 @@
 """活動面板後端(cogs/fun_web.py)的整合測試：假 bot + 假 WebSocket，從協定這層跑過每個操作。"""
 import asyncio
-import sys
 import types
 
 import pytest
 
+import cogs.fishing, cogs.fun, cogs.fun_web, cogs.gacha, cogs.lottery, cogs.minigames, cogs.mono  # noqa: E401
 
-def _import_with_real_discord():
-    """test_act_music / test_repeat 會在 sys.modules 塞假的 discord(setdefault)；整套一起跑時它們先被收集。
-    這裡暫時換回真的 discord.py 載入要測的 cog，載完把假的放回去，兩邊互不影響。"""
-    keys = [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]
-    fake = {k: sys.modules[k] for k in keys} if keys and not getattr(sys.modules['discord'], '__file__', None) else {}
-    for k in fake:
-        del sys.modules[k]
-    try:
-        import cogs.fishing, cogs.fun, cogs.fun_web, cogs.gacha, cogs.lottery, cogs.minigames, cogs.mono  # noqa: E401
-    finally:
-        if fake:
-            for k in [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]:
-                del sys.modules[k]
-            sys.modules.update(fake)
-    return cogs
-
-
-cogs = _import_with_real_discord()
 FunWebCog = cogs.fun_web.FunWebCog
 
 UID, GID = 111, 999

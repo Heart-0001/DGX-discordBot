@@ -1,5 +1,7 @@
 // LoL 模式：選角 / 讀取 / 遊戲中(TAB 計分板) / 結算 / 閒置。
 // 資料來源：lol/ws 推 {type:'state', ...}；圖示一律走同源 lol/img/*(Discord CSP 擋外部網域)。
+import { keepAlive } from './phone.js';
+import { isBad, picBack, picFailed } from './pic.js';
 
 const TIERS = {
   IRON: '鐵牌', BRONZE: '銅牌', SILVER: '銀牌', GOLD: '金牌', PLATINUM: '白金', EMERALD: '翡翠',
@@ -21,7 +23,8 @@ let clockBase = null; // {time, at}：遊戲時間本地內插
 // 圖示晚載入讓版面變動時聊天室會離底一段，用量的會誤判成「使用者往上翻」，之後就不再跟新訊息
 let chatStick = true;
 let chatRO = null;
-const badImg = new Set();   // 404 過的圖，之後直接畫替代文字，避免每次重畫都閃一下
+const phImg = (src, fb) => `<img src="${esc(src)}" alt="" data-fb="${esc(fb)}" loading="lazy">`;
+const phBack = picBack('noimg', (src, box) => { const fb = box.textContent; box.textContent = ''; return phImg(src, fb); });
 
 // ── 小工具 ──
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,8 +39,9 @@ const shortQueue = (name) => (name || '').split('：').pop();
 // 圖片：壞掉過的直接畫 fallback 文字；第一次 404 由 root 上的 error 監聽處理
 function img(src, cls = '', title = '', fallback = '') {
   const t = title ? ` title="${esc(title)}"` : '';
-  if (!src || badImg.has(src)) return `<span class="ph ${cls}"${t}>${esc(fallback)}</span>`;
-  return `<span class="ph ${cls}"${t}><img src="${esc(src)}" alt="" data-fb="${esc(fallback)}" loading="lazy"></span>`;
+  if (!src) return `<span class="ph ${cls}"${t}>${esc(fallback)}</span>`;
+  if (isBad(src)) return `<span class="ph ${cls} noimg" data-pic="${esc(src)}"${t}>${esc(fallback)}</span>`;
+  return `<span class="ph ${cls}"${t}>${phImg(src, fallback)}</span>`;
 }
 const champImg = (id, cls = 'champ', title = '') =>
   img(id ? `lol/img/champ/${id}.png` : '', cls, title, id ? (staticData.champions[id] || '?').slice(0, 1) : '?');
@@ -376,6 +380,7 @@ function render() {
   const scroll = feed ? feed.scrollTop : 0;
   const chat = root.querySelector('.chat ul');
   const chatTop = chat ? chat.scrollTop : 0;
+  if (root.className !== `v-${view}`) root.scrollTop = 0;      // 手機是整個 #lol 一起捲，換畫面才回到最上面
   root.className = `v-${view}`;
   root.innerHTML = html;
   const feed2 = root.querySelector('.feed ul');
@@ -443,6 +448,7 @@ function connect() {
     reconnectT = setTimeout(connect, 2000);
   };
 }
+keepAlive(() => (running ? ws : null), connect);
 
 function showMsg(text) {
   if (!root) return;
@@ -465,10 +471,10 @@ function onChatScroll(e) {
 function onImgError(e) {
   const t = e.target;
   if (t.tagName !== 'IMG') return;
-  badImg.add(t.getAttribute('src'));
-  const ph = t.parentElement;
+  const ph = t.parentElement, src = t.getAttribute('src');
   t.remove();
-  if (ph) { ph.textContent = t.dataset.fb || ''; ph.classList.add('noimg'); }
+  if (ph) { ph.textContent = t.dataset.fb || ''; ph.classList.add('noimg'); ph.dataset.pic = src; }
+  picFailed(src, phBack);
 }
 
 export function startLol(el) {

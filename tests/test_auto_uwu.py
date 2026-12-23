@@ -3,7 +3,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
-from tests.test_repeat import make_cog, make_song, make_vc  # 共用 discord stub
+from tests.test_repeat import make_cog, make_song, make_vc
 from cogs.music import UWU_PLAYLIST
 
 

@@ -1,4 +1,4 @@
-"""桌遊共用底層(harbor、dusk、duel 都繼承這個)：純狀態機，不碰 Discord。
+"""桌遊共用底層(除了荒野槍聲，每一款都繼承這個)：純狀態機，不碰 Discord。
 
 狀態全部放在 self.s(可直接 json.dump)；玩家一律用座位號(0..n-1)互指，避免 uid 當 dict key 被 JSON 轉成字串。
 pending = {'kind', 'seats': [還沒動作的座位], 'timeout_sec', ...}；step_seq 改變 = 進到下一步(重設倒數)。
@@ -16,12 +16,20 @@ class BoardError(Exception):
     """玩家看得到的錯誤(非法操作)。"""
 
 
+def keep_seats(cls, players, options, prev, rng):
+    """seating 用：同一群人再來一局就坐原位，有人進出才重新抽座位。"""
+    if prev and {p['uid'] for p in prev.players} == {u for u, _ in players}:
+        return sorted(players, key=lambda p: prev.seat_of(p[0]))
+    return rng.sample(players, len(players))
+
+
 class BoardGame:
     KEY = ''
     MIN = 2
     MAX = 8
     OPTIONS: dict[str, Any] = {}               # bool = 開關；tuple = 幾選一(第一個是預設)
     ANYTIME: frozenset[str] = frozenset()      # 還沒輪到也能做的動作(action['action'])，實作在 any_<名稱>
+    RACE: frozenset[str] = frozenset()         # 其中比誰手快的：畫面慢一步也照收，來不來得及由遊戲判斷
     COUNT_BOTS = True                          # 有電腦在場的局算不算戰績
     remaining: Optional[float] = None          # 房間在每次動作前填：這一步還剩幾秒
 
@@ -55,6 +63,18 @@ class BoardGame:
     async def think(self, seat: int) -> dict[str, Any]:
         """電腦玩家的動作；要算很久的遊戲覆寫成開另一個行程。"""
         return self.bot_action(seat)
+
+    def bot_wait(self) -> Optional[float]:
+        """電腦動作前停幾秒；None = 用房間的預設。"""
+        return None
+
+    def bot_extra(self) -> Optional[tuple[int, dict[str, Any]]]:
+        """沒輪到、但電腦想做的事(搶出、抓人)：(座位, 動作)。同一步裡要每次都回傳一樣的。"""
+        return None
+
+    def points(self) -> dict[int, int]:
+        """這一局每個人的得分(uid → 分)，房間會一局一局加起來；不計分的遊戲不用管。"""
+        return {}
 
     @classmethod
     def seating(cls, players: list[tuple[int, str]], options: dict, prev: Optional['BoardGame'], rng: random.Random) -> list[tuple[int, str]]:

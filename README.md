@@ -1,6 +1,6 @@
 # 🎮 DGX Discord Bot
 
-個人多功能 Discord Bot，整合 **音樂播放**（含 Apple Music 風格的**同步歌詞**畫面）、**LoL / Valorant 即時對戰資訊**畫面、**Valorant 戰績**查詢與追蹤、**大老二** 與 **UNO** 兩款多人卡牌遊戲，以及**打遊戲換券的活動**（轉蛋、釣魚、小遊戲、樂透、大富翁）。功能大多以 slash command 操作，活動則全部在 Activity 的面板裡點。
+個人多功能 Discord Bot，整合 **音樂播放**（含 Apple Music 風格的**同步歌詞**畫面）、**LoL / Valorant 即時對戰資訊**畫面、**Valorant 戰績**查詢與追蹤、**七款多人桌遊**（荒野槍聲、霧港議會、暮影王庭、大老二、UNO、象棋、西洋棋），以及**打遊戲換券的活動**（轉蛋、釣魚、小遊戲、樂透、大富翁）。功能大多以 slash command 操作，活動則全部在 Activity 的面板裡點。
 
 ---
 
@@ -22,6 +22,7 @@
 - 自動清理標題（Official MV、括號、中英並列），歌手、歌名（簡繁通用）、歌曲長度都要對得上才採用，避免配到翻唱、試聽片段或同歌手的別首歌
 - 播放位置以 bot **實際送出的音框**計算，暫停 / 續播 / 換歌都即時跟上
 - 模糊流動封面背景、目前這句高亮、間奏顯示三個點；右下角 ± 可微調延遲
+- **手機版 Discord 也能用**（桌遊固定直向，其他畫面直向、橫向都可以）；要先在 Developer Portal 的 Activities 設定勾選 iOS / Android
 - 縮成右上角小視窗（PiP）時自動切成精簡版面，長句自動縮字最多兩行
 - `/act` **自動模式**：同一個 Activity，偵測到 LoL 或 Valorant 進入對局就切到對應畫面（賽後畫面保留 3 分鐘），沒有就顯示歌詞；遊戲畫面時歌詞縮成頂列的一小條（封面、歌名、目前那句）
 
@@ -78,14 +79,21 @@
   - `--test` 只測目前版本
 - `/check` 在 Discord 查看最近一次報告
 
-### 🃏 大老二（Big Two）
-- 2~4 人多人對戰，圖片化手牌顯示
-- 按鈕點選出牌、勝負統計排行榜
+### 🤠 桌遊（Discord Activity）
+開 `/act`，按左上角「🤠 桌遊」就能玩，電腦和手機都可以，不用打指令。每個語音頻道、每款遊戲各一桌；人不夠可以加電腦玩家，其他人打開就是觀戰。每款都有規則頁和戰績，牌局會存檔，bot 重開也能接著玩。
 
-### 🎴 UNO
-- 2~10 人，可加入電腦（CPU）對手
-- 圖片化手牌、萬能牌／萬能+4 的選色**私下顯示給該玩家**（不公開）
-- 房主可強制結束、勝負統計排行榜
+| 遊戲 | 人數 | 說明 |
+|---|---|---|
+| 荒野槍聲 | 4–7（擴充 3–8） | 隱藏身分、互相開火；可加邊城擴充和事件牌堆 |
+| 霧港議會 | 2–8 | 每輪暗選角色，賺錢蓋城市 |
+| 暮影王庭 | 5–10 | 抓內鬼、投票組隊出任務 |
+| 大老二 | 2–4 | 照神來也的規則：同花順、鐵支壓全部，剩 1 張要頂大，計分有加倍；可開「開局換牌」 |
+| UNO | 2–10 | 照官方規則：喊 UNO、抓人、質疑 +4；可加開疊牌、7 換 0 轉、搶出 |
+| 象棋、西洋棋 | 2 | 計時、悔棋、棋譜回放；電腦有三種程度 |
+
+- 大老二、UNO 的分數一局一局累計，房主可以歸零
+- 離開或超時太久由電腦代打，回來動一下就接手
+- 輪到你會有提示音（Android 手機加震動）；正在操作畫面時不響，按 🔔 可以關掉
 
 ---
 
@@ -243,20 +251,6 @@ cd activity && npm install && npm run build
 | `/check` | 顯示最近一次健康檢測報告。 |
 | `!sync` | 手動重新同步 slash command 到目前伺服器。 |
 
-### 🃏 大老二
-| 指令 | 說明 |
-|------|------|
-| `/bigtwo` | 開一局大老二（2~4 人）。 |
-| `/bigtwo_stats` | 查看大老二勝負統計。 |
-
-### 🎴 UNO
-| 指令 | 說明 |
-|------|------|
-| `/uno` | 開一局 Uno（2~10 人，可加入電腦）。 |
-| `/uno_leave` | 離開正在進行的 Uno。 |
-| `/uno_forfeit` | 房主強制結束並宣布遊戲結束。 |
-| `/uno_stats` | 查看 Uno 勝負統計。 |
-
 ---
 
 ## 搜尋邏輯說明（音樂）
@@ -329,10 +323,11 @@ discordbot/
 │   ├── stock.py            # /stock、/stock-track（報價抓取、開收盤通知）
 │   ├── stock_parse.py      # 股票代號解析、報價整理、開收盤時間、走勢圖（純函式）
 │   ├── health.py           # /check 健康報告
-│   ├── bigtwo.py           # 大老二
-│   └── uno.py              # UNO
+│   ├── frontier.py         # 🤠 荒野槍聲（房間、倒數、電腦玩家、戰績）
+│   └── boards.py           # 其他桌遊共用：房間、倒數、電腦玩家、觀戰、累計分數、戰績
 ├── activity/               # Discord Activity 前端（同步歌詞 + LoL + Valorant 畫面 + 活動面板）
 │   ├── src/                # 原始碼（main.js 歌詞與模式切換 / lol.js / valo.js / live.js 連線 / fun.js 活動面板 / style.css / index.html）
+│   │                       #   桌遊：boards.js 外殼 + board_*.js 各款 + boards.css、frontier.js + frontier.css 荒野槍聲、turn_alert.js 輪到你的提示音；手機版：phone.js、phone.css
 │   │                       #   fun_mock.js：假後端，網址加 ?mock=1 可在一般瀏覽器測活動面板（&mono=empty = 大富翁還沒開季）
 │   └── dist/               # build 結果，bot 直接提供
 ├── scripts/
@@ -340,10 +335,12 @@ discordbot/
 │   ├── ytdlp_upgrade.sh    # 升級 yt-dlp → 用真的歌實測 → 不能播就自動降回
 │   └── import_alt_cookie.py # （不建議）從 PC 的 Riot Client 匯入小帳 cookie
 ├── games/
-│   ├── bigtwo_logic.py     # 大老二規則邏輯
-│   ├── uno_logic.py        # UNO 規則邏輯
-│   ├── card_image.py       # 大老二手牌圖片繪製
-│   ├── uno_image.py        # UNO 手牌圖片繪製
+│   ├── frontier_*.py       # 荒野槍聲：牌、規則、電腦玩家
+│   ├── board_base.py       # 桌遊共用的狀態機
+│   ├── harbor.py / dusk.py # 霧港議會 / 暮影王庭
+│   ├── bigtwo.py           # 大老二（bigtwo_rules.py 牌型和計分、bigtwo_ai.py 電腦玩家）
+│   ├── uno.py              # UNO
+│   ├── duel.py             # 象棋 / 西洋棋（xiangqi_rules.py、chess_rules.py、duel_ai.py）
 │   ├── fun_score.py        # 對局表現分 0–8 → 1–4 張券
 │   ├── fun_shop.py         # 商店品項
 │   ├── gacha_logic.py      # 轉蛋機率與卡池
@@ -353,7 +350,7 @@ discordbot/
 │   ├── lottery_logic.py    # 樂透開獎
 │   ├── mono_logic.py       # 大富翁棋盤、擲骰、機會卡、賽季結算
 │   └── mono_image.py       # 大富翁棋盤圖
-├── tests/                  # 單元測試（UNO、repeat、起播重試、歌詞比對、LoL/Valorant 解析、計時列、各活動與換券評分）
+├── tests/                  # 單元測試（各款桌遊、repeat、起播重試、歌詞比對、LoL/Valorant 解析、計時列、各活動與換券評分）
 ├── data/                   # 執行時遊戲統計、健檢報告、LoL 快取（不納入版控）
 ├── requirements.txt        # Python 依賴套件
 ├── .env.example            # 環境變數範本

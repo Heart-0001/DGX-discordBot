@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock
 
-from tests.test_repeat import make_cog, make_song, make_vc  # 共用 discord stub
+from tests.test_repeat import make_cog, make_song, make_vc, run_cmd
 from cogs.music import GuildMusicState
 
 
@@ -60,7 +60,7 @@ class TestCome(unittest.IsolatedAsyncioTestCase):
         vc.channel = MagicMock(id=7)
         vc.move_to = AsyncMock()
         it = make_come_interaction(target, vc)
-        await cog.come(it)
+        await run_cmd(cog, 'come', it)
         vc.move_to.assert_awaited_once_with(target)
         self.assertEqual(cog.get_state(1).voice_channel_id, 42)
         self.assertNotIn(1, cog._manual_discard)
@@ -71,7 +71,7 @@ class TestCome(unittest.IsolatedAsyncioTestCase):
         target = MagicMock(id=42)
         target.connect = AsyncMock()
         it = make_come_interaction(target, None)
-        await cog.come(it)
+        await run_cmd(cog, 'come', it)
         target.connect.assert_awaited_once()
 
     async def test_already_there(self):
@@ -82,7 +82,7 @@ class TestCome(unittest.IsolatedAsyncioTestCase):
         vc.channel = target
         vc.move_to = AsyncMock()
         it = make_come_interaction(target, vc)
-        await cog.come(it)
+        await run_cmd(cog, 'come', it)
         vc.move_to.assert_not_awaited()
         it.response.send_message.assert_awaited_once()
 
@@ -90,7 +90,7 @@ class TestCome(unittest.IsolatedAsyncioTestCase):
         cog = make_cog()
         it = make_come_interaction(None, None)
         it.user.voice = None
-        await cog.come(it)
+        await run_cmd(cog, 'come', it)
         it.response.send_message.assert_awaited_once()
         it.response.defer.assert_not_awaited()
 

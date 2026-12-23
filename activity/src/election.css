@@ -1,0 +1,44 @@
+/* 🗳️ 開票夜(election.js)的樣式。2026-11-28 的選舉結束後拿掉了，平常不會 build 進去。
+   下次選舉要用：① index.html 加 <link rel="stylesheet" href="election.css"> ② package.json 的 cp 清單加 src/election.css
+   ③ main.js 加回 import { initElection, setElectionLinkOpener } 和兩個呼叫 ④ 左上角是桌遊按鈕(.fr-fab)，按鈕要另外找位置
+   ⑤ DGX 上重開 scripts/election_news.py、election_votes.py(指令在 Desktop\DGX\CLAUDE.md「開票夜新聞」) */
+#elec-fab { position: fixed; top: 12px; left: 14px; z-index: 6; padding: 6px 12px; border-radius: 18px; font: inherit; font-size: 13px; color: #fff; cursor: pointer;
+  background: rgba(0, 0, 0, .4); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, .14); }
+#elec-fab:hover { background: rgba(0, 0, 0, .6); }
+html.mode-lol #elec-fab { top: auto; left: auto; right: 12px; bottom: 10px; opacity: .7; padding: 4px 10px; font-size: 12px; }
+html.pip #elec-fab, html.pip #elec { display: none !important; }
+#elec { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; gap: 10px; padding: 12px clamp(10px, 2.4vw, 32px);
+  background: rgba(12, 14, 20, .96); backdrop-filter: blur(14px); overflow: hidden; }
+#elec[hidden] { display: none; }
+#elec header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#elec header b { font-size: 19px; }
+#elec-srcs { display: flex; gap: 5px; }
+#elec-srcs button { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 13px; color: rgba(255, 255, 255, .7); background: transparent; cursor: pointer; transition: background .3s, color .3s; }
+#elec-srcs button.on { background: #ffd24d; border-color: #ffd24d; color: #2a1d00; font-weight: 800; }
+#elec-upd { font-size: 12px; color: rgba(255, 255, 255, .5); font-variant-numeric: tabular-nums; }
+#elec-close { margin-left: auto; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .1); color: #fff; cursor: pointer; font: inherit; }
+#elec-close:hover { background: rgba(255, 255, 255, .22); }
+#elec-ai { font-size: 13.5px; color: rgba(255, 255, 255, .8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#elec-ai:empty { display: none; }
+#elec-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; align-content: start; }
+.elec-city { padding: 9px 11px; border-radius: 12px; background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .08); }
+.elec-city.done { border-color: rgba(255, 210, 77, .5); }
+.ec-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.ec-h b { font-size: 16px; }
+.ec-h small, .ec-n small, .ec-v small { font-size: 11px; color: rgba(255, 255, 255, .5); font-variant-numeric: tabular-nums; }
+.ec-c { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 4px 0; }
+.ec-n { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.ec-n span, .ec-n small { white-space: nowrap; }
+.ec-n span { font-size: 14px; }
+.ec-n em { font-style: normal; font-size: 11px; font-weight: 800; padding: 0 5px; border-radius: 5px; background: #ffd24d; color: #2a1d00; }
+.ec-c.lead .ec-n span { font-weight: 800; }
+.ec-v { display: flex; gap: 6px; align-items: baseline; justify-content: flex-end; }
+.ec-v b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ec-bar { grid-column: 1 / -1; height: 5px; margin-top: 3px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.ec-bar i { display: block; height: 100%; background: var(--pc); border-radius: 3px; transition: width .8s cubic-bezier(.22, .8, .24, 1); }
+#elec footer { font-size: 11px; }
+.elec-dim { color: rgba(255, 255, 255, .45); }
+
+/* 手機 */
+#elec { padding: calc(12px + var(--sat)) calc(clamp(10px, 2.4vw, 32px) + var(--sar)) calc(12px + var(--sab)) calc(clamp(10px, 2.4vw, 32px) + var(--sal)); }
+html.is-mobile #elec-close { width: 44px; height: 44px; font-size: 17px; } html.is-mobile #elec-srcs button { min-height: 38px; padding: 0 14px; font-size: 14.5px; border-radius: 19px; }

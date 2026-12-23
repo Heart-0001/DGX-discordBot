@@ -1,26 +1,9 @@
 """/valo-track：同一場好幾個被追蹤的人只發一則，同場被追蹤的都標 ▶。"""
 import asyncio
-import sys
 import types
 
+from cogs import valo
 
-def _import_with_real_discord():
-    """跟 test_fun_web 一樣：別的測試可能在 sys.modules 塞了假 discord，暫時換回真的載入 cogs.valo。"""
-    keys = [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]
-    fake = {k: sys.modules[k] for k in keys} if keys and not getattr(sys.modules['discord'], '__file__', None) else {}
-    for k in fake:
-        del sys.modules[k]
-    try:
-        import cogs.valo
-    finally:
-        if fake:
-            for k in [k for k in sys.modules if k == 'discord' or k.startswith('discord.')]:
-                del sys.modules[k]
-            sys.modules.update(fake)
-    return cogs.valo
-
-
-valo = _import_with_real_discord()
 A, B, C, X = 'pu-a', 'pu-b', 'pu-c', 'pu-x'
 MID = 'match-1'
 

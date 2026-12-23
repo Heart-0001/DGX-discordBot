@@ -25,7 +25,7 @@ intents.message_content = True
 intents.voice_states = True
 
 bot = commands.Bot(command_prefix='!', intents=intents)
-EXTENSIONS = ('cogs.music', 'cogs.lyrics', 'cogs.act_live', 'cogs.lol', 'cogs.valo', 'cogs.bigtwo', 'cogs.uno', 'cogs.health',
+EXTENSIONS = ('cogs.music', 'cogs.lyrics', 'cogs.act_live', 'cogs.lol', 'cogs.valo', 'cogs.health',
               'cogs.stock', 'cogs.frontier', 'cogs.boards')
 # 活動(錢包/換券/轉蛋/釣魚/樂透/小遊戲/大富翁)2026-11-25 暫停：不載入就不會換券、開獎、發公告。
 # data/ 都留著，要恢復把 FUN_EXTENSIONS 加回 EXTENSIONS，並還原 activity/src/main.js 的 initFun() 和 style.css 最後的 .fun-go

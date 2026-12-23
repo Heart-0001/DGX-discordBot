@@ -2,6 +2,8 @@
 // 資料來源：valo/ws 推 {type:'state', phase, match, recents, modes, comp, eog, gep}；圖示走同源 valo/img/*。
 // gep = PC 上 Overwolf 的即時數據(cogs/valo_gep.py)；有資料且比賽開始了就換成進階 TAB 版面。
 // 畫在跟 LoL 同一個 #lol 容器裡，加 class "valo" 換成 Valorant 配色。
+import { isMobile, keepAlive } from './phone.js';
+import { isBad, picBack, picFailed } from './pic.js';
 
 let root = null;
 let ws = null;
@@ -9,7 +11,8 @@ let running = false;
 let reconnectT = 0;
 let state = null;
 let lastKey = '';
-const badImg = new Set();
+const phImg = (src, fb) => `<img src="${esc(src)}" alt="" data-fb="${esc(fb)}" loading="lazy">`;
+const phBack = picBack('noimg', (src, box) => { const fb = box.textContent; box.textContent = ''; return phImg(src, fb); });
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (n) => (Number(n) || 0).toLocaleString('zh-TW');
@@ -23,8 +26,9 @@ const ago = (ms) => {
 
 function img(src, cls = '', title = '', fallback = '') {
   const t = title ? ` title="${esc(title)}"` : '';
-  if (!src || badImg.has(src)) return `<span class="ph ${cls}"${t}>${esc(fallback)}</span>`;
-  return `<span class="ph ${cls}"${t}><img src="${esc(src)}" alt="" data-fb="${esc(fallback)}" loading="lazy"></span>`;
+  if (!src) return `<span class="ph ${cls}"${t}>${esc(fallback)}</span>`;
+  if (isBad(src)) return `<span class="ph ${cls} noimg" data-pic="${esc(src)}"${t}>${esc(fallback)}</span>`;
+  return `<span class="ph ${cls}"${t}>${phImg(src, fallback)}</span>`;
 }
 const agentImg = (p, cls = 'champ big') => img(p.agentId ? `valo/img/agent/${p.agentId}.png` : '', cls, p.agent || '', (p.agent || '?').slice(0, 1));
 const tierImg = (tier) => (tier ? img(`valo/img/tier/${tier}.png`, 'crest', '', '') : '');
@@ -260,7 +264,7 @@ function advMine() {
       ${tile('受到傷害', num(t.recv), `每回合 ${Math.round(t.recv / t.rounds)}`)}
       ${t.abil ? tile('技能傷害', num(t.abil)) : ''}
     </div>
-    <div class="am-rounds"><div class="am-h">每回合 <small>上：傷害　💀 = 擊殺　滑過看命中</small></div><div class="rbars">${bars}</div></div>
+    <div class="am-rounds"><div class="am-h">每回合 <small>上：傷害　💀 = 擊殺${isMobile ? '' : '　滑過看命中'}</small></div><div class="rbars">${bars}</div></div>
   </div>`;
 }
 
@@ -463,6 +467,7 @@ function render() {
   else detail = '';
   if (html === lastKey) return;
   lastKey = html;
+  if (root.className !== `valo v-${view}`) root.scrollTop = 0;      // 手機是整個 #lol 一起捲，換畫面才回到最上面
   root.className = `valo v-${view}`;
   root.innerHTML = html;
 }
@@ -484,6 +489,7 @@ function connect() {
     reconnectT = setTimeout(connect, 2000);
   };
 }
+keepAlive(() => (running ? ws : null), connect);
 
 function showMsg(text) {
   if (!root) return;
@@ -495,12 +501,10 @@ function showMsg(text) {
 function onImgError(e) {
   const t = e.target;
   if (t.tagName !== 'IMG') return;
-  const src = t.getAttribute('src');
-  badImg.add(src);
-  setTimeout(() => badImg.delete(src), 30000);   // 可能只是 bot 第一次抓圖逾時，30 秒後下次重畫再試
-  const ph = t.parentElement;
+  const ph = t.parentElement, src = t.getAttribute('src');
   t.remove();
-  if (ph) { ph.textContent = t.dataset.fb || ''; ph.classList.add('noimg'); }
+  if (ph) { ph.textContent = t.dataset.fb || ''; ph.classList.add('noimg'); ph.dataset.pic = src; }
+  picFailed(src, phBack);      // 可能只是 bot 第一次抓圖逾時
 }
 
 export function startValo(el) {

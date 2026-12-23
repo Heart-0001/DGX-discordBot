@@ -3,9 +3,9 @@ import { startLol, stopLol } from './lol.js';
 import { startValo, stopValo } from './valo.js';
 import { login, startLive } from './live.js';
 import { initFun } from './fun.js';
-import { initElection, setElectionLinkOpener } from './election.js';
 import { initFrontier } from './frontier.js';
 import { initBoards } from './boards.js';
+import { isMobile, keepAlive, setSdk } from './phone.js';
 
 // 機器人量到的位置 = 已送出的音框。實測(2026-10-08)歌詞要比這個位置早 0.25 秒亮才對得上耳朵，
 // 所以預設提前 0.25 秒；使用者可用右下角 ± 再微調(存在 localStorage)。
@@ -160,7 +160,7 @@ function setActive(idx) {
 }
 
 // 小視窗：目前這句最多排兩行(英文長句常排到三行) → 逐步縮字；縮到最小還超出高度就藏下一句
-const pipMQ = matchMedia('(max-height: 360px)');
+const pipMQ = matchMedia(`(max-height: 360px)${isMobile ? ' and (max-width: 300px)' : ''}`);   // 手機橫拿、或直拿時跳出鍵盤，本來就只有這麼高，不是小視窗
 let sdkPip = false;   // Discord SDK 回報的 PiP 模式(小視窗可能比 360px 高，光看尺寸不準)
 function updatePip() {
   document.documentElement.classList.toggle('pip', sdkPip || pipMQ.matches);
@@ -266,6 +266,7 @@ function startLyrics(guildId) {
   lyricsEl.innerHTML = '';
   showStatus('連線中…');
   connect(guildId);
+  keepAlive(() => lyricsWs, () => connect(guildId));
   if (!rafStarted) { rafStarted = true; requestAnimationFrame(frame); }
 }
 function setMode(m, guildId) {
@@ -297,7 +298,6 @@ async function main() {
   const params = new URLSearchParams(location.search);
   let guildId = params.get('g') || params.get('guild_id');
   updatePip();
-  initElection(params.get('mode') === 'election');
   initFrontier(params.get('mode') === 'frontier', params.has('mock'));
   initBoards(params.get('mode') || '');
   // initFun();   // 活動暫停(2026-11-25)：不顯示活動按鈕/面板
@@ -306,8 +306,8 @@ async function main() {
     const cfg = await fetch('api/config').then((r) => r.json());
     const sdk = new DiscordSDK(cfg.client_id);
     await sdk.ready();
+    setSdk(sdk);
     guildId = sdk.guildId || guildId;
-    setElectionLinkOpener((url) => sdk.commands.openExternalLink({ url }).catch(() => {}));
     try {
       await sdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', ({ layout_mode }) => {
         sdkPip = layout_mode === 1;   // 0 = 全畫面, 1 = PiP, 2 = Grid

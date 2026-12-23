@@ -146,7 +146,7 @@ function effect(panel, g, a) {
   const at = spot(panel, g, a.seat);
   const top = panel.querySelector('.un-top');
   const deck = panel.querySelector('.un-deck');
-  if (!at || !top) return;
+  if (!at || !top?.offsetWidth) return;                    // 小視窗時面板藏著，量不到位置
   if (a.card) {
     if (a.do === 'jump') pop(mid(at), '搶出！');
     if (a.card[0] !== g.top[0] || calm()) return;

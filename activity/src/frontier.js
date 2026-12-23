@@ -376,7 +376,7 @@ function build() {
         <label id="fr-auto-wrap" class="fr-auto" hidden title="開啟後，被開火或掃射時手上有「閃身」會自動打出">
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
-        <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="房主解散牌桌（所有人回到未開房）">解散</button>
+        <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="解散牌桌（所有人回到未開房）">解散</button>
         ${bellHtml('fr-btn fr-sm')}
         <button id="fr-rules-btn" class="fr-btn fr-sm" title="完整規則" aria-label="完整規則">📖<span>&nbsp;規則</span></button>
         <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
@@ -387,6 +387,13 @@ function build() {
     <div id="fr-overlay" class="fr-overlay" hidden></div>
   `;
   document.body.appendChild(panel);
+  // 視窗大小變了、或從小視窗回來：放大的手牌和子彈軌跡的位置是程式算的，要重新對
+  new ResizeObserver(() => {
+    if (!panel.clientWidth) return;
+    document.getElementById('fr-trail')?.remove();
+    placeZoom();
+    placeTrail();
+  }).observe(panel);
 
   // CSP 相容：不用 inline onerror，以 capture 監聽圖片載入失敗自動退回 emoji
   panel.addEventListener('error', (ev) => {
@@ -544,7 +551,7 @@ function render() {
   const g = state.game;
   autoWrap.hidden = !(g && state.status === 'playing' && g.players.some((p) => p.is_me));
   const dis = $('fr-disband');
-  if (dis) dis.hidden = !(state.exists && (state.is_host || mockMode));
+  if (dis) dis.hidden = !(state.exists && (state.can_disband || mockMode));
   if (g) $('fr-auto-cb').checked = !!g.auto_dodge;
 
   const nextMode = (state.status === 'none' || state.status === 'lobby') ? 'lobby'
@@ -571,7 +578,7 @@ function render() {
     sub.textContent = `結算・${g.winner_name || ''}勝`;
     renderGameOver(body, g);
   } else if (nextMode === 'table') {
-    sub.innerHTML = g.phase === 'choose_char' ? '選擇角色中' : `<span>第 ${g.round} 輪</span><i>・</i><span>存活 ${g.alive_count} 人</span>`;
+    sub.innerHTML = state.paused ? '玩的人都離開了，牌局先暫停' : g.phase === 'choose_char' ? '選擇角色中' : `<span>第 ${g.round} 輪</span><i>・</i><span>存活 ${g.alive_count} 人</span>`;
     renderTable(body, g);
   }
   lastRenderMode = nextMode;
@@ -1000,7 +1007,7 @@ const unit = () => parseFloat(getComputedStyle(panel).getPropertyValue('--u')) |
 
 function placeTrail() {
   let svg = document.getElementById('fr-trail');
-  if (!trailShow || Date.now() >= trailShow.until || !panel) { if (svg) svg.remove(); return; }
+  if (!trailShow || Date.now() >= trailShow.until || !panel?.clientWidth) { if (svg) svg.remove(); return; }      // 寬 0 = 小視窗時整個藏著
   const a = seatElFor(trailShow.from);
   if (!a) { if (svg) svg.remove(); return; }
   const pr = panel.getBoundingClientRect();

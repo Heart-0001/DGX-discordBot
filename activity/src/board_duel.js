@@ -299,14 +299,16 @@ function fit(board) {
   const d = devicePixelRatio;
   board.style.removeProperty('--s');
   grid.style.left = grid.style.top = '0';
-  const s = grid.getBoundingClientRect().width / SIZE[board.classList.contains('du-chess') ? 'chess' : 'xiangqi'][0];
+  const w = grid.getBoundingClientRect().width;
+  if (!w) return;                                         // 小視窗時整個面板藏著，量不到；回來時 boards.js 會再叫一次
+  const s = w / SIZE[board.classList.contains('du-chess') ? 'chess' : 'xiangqi'][0];
   board.style.setProperty('--s', `${Math.floor(s * d + 0.01) / d}px`);
   const { x, y } = grid.getBoundingClientRect();
   grid.style.left = `${(Math.round(x * d) - x * d) / d}px`;
   grid.style.top = `${(Math.round(y * d) - y * d) / d}px`;
 }
 
-const seg = (v, key, choices) => `<div class="bd-seg" role="radiogroup">${choices.map(([val, text]) => `<label class="${v.options[key] === val ? 'is-on' : ''}"><input type="radio" name="o-${key}" data-opt="${key}" value="${val}"${v.options[key] === val ? ' checked' : ''}${v.is_host ? '' : ' disabled'}><span>${text}</span></label>`).join('')}</div>`;
+export const seg = (v, key, choices) => `<div class="bd-seg" role="radiogroup">${choices.map(([val, text]) => `<label class="${v.options[key] === val ? 'is-on' : ''}"><input type="radio" name="o-${key}" data-opt="${key}" value="${val}"${v.options[key] === val ? ' checked' : ''}${v.is_host ? '' : ' disabled'}><span>${text}</span></label>`).join('')}</div>`;
 
 const duel = {
   live: true,                                             // 結束後也留在棋盤上，方便復盤

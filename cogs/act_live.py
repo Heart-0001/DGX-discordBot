@@ -192,9 +192,13 @@ class ActLiveCog(commands.Cog):
             pusher.cancel()
             self._socks.get(cid, set()).discard(ws)
             self._meta.pop(ws, None)
-            bd = self.bot.get_cog('BoardsCog')
-            if bd and sess:
-                asyncio.ensure_future(bd.left(cid, sess['id']))      # 桌遊的觀戰名單要更新
+            if sess:
+                quit_ = ws.close_code in (1000, 1001)                # 自己關掉的；網路斷掉、手機切到背景是別的代碼
+                log.info(f'🎛️ Activity 離線: {sess["name"]} ({ws.close_code})')
+                for name in ('BoardsCog', 'FrontierCog'):            # 桌遊要處理離開的人(games/presence.py)
+                    cog = self.bot.get_cog(name)
+                    if cog:
+                        asyncio.ensure_future(cog.left(cid, sess['id'], quit_))
         return ws
 
     def users_in(self, cid: int) -> set[int]:

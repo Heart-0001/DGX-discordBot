@@ -1,4 +1,4 @@
-// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。各款的畫面在 board_harbor.js、board_dusk.js、board_bigtwo.js、board_uno.js、board_duel.js(象棋和西洋棋)。
+// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。各款的畫面在 board_harbor.js、board_dusk.js、board_bigtwo.js、board_uno.js、board_riichi.js(日本麻將)、board_duel.js(象棋和西洋棋)。
 // 協定見 tools/BOARD_PROTOCOL.md。瀏覽器測試：tools/board_devserver.py。
 import { clock, sendBoard, onBoard } from './live.js';
 import { frontierBrief, openFrontier, setFrontierFab } from './frontier.js';
@@ -7,6 +7,7 @@ import { harbor } from './board_harbor.js';
 import { dusk } from './board_dusk.js';
 import { bigtwo } from './board_bigtwo.js';
 import { uno } from './board_uno.js';
+import { riichi } from './board_riichi.js';
 import { chess, xiangqi } from './board_duel.js';
 import { CARD_SPRITE } from './cards.js';
 import { lockPortrait } from './phone.js';
@@ -21,6 +22,7 @@ const GAMES = {
   dusk: { ...dusk, name: '暮影王庭', icon: '🌆', players: '5–10 人', time: '20–40 分', tag: '抓內鬼、組隊投票', art: 'dk', hero: '圓桌上有人在說謊，靠討論和投票找出來' },
   bigtwo: { ...bigtwo, name: '大老二', icon: '🃏', players: '2–4 人', time: '一局 5 分', tag: '先把手牌出完', art: 'bt', hero: '三最小、二最大，先把 13 張出完的人贏' },
   uno: { ...uno, name: 'UNO', icon: '🎴', players: '2–10 人', time: '一局 5–10 分', tag: '對顏色、對數字', art: 'un', nobg: true, hero: '跟著顏色或數字出牌，剩一張記得喊 UNO' },
+  riichi: { ...riichi, name: '日本麻將', icon: '🀄', players: '4 人', time: '15–30 分', tag: '立直、寶牌、一發', art: 'mj', hero: '四個人搶著湊出一副好牌，少人可以補電腦' },
   xiangqi: { ...xiangqi, name: '象棋', icon: '帥', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的將帥', art: 'xq', hero: '兩個人下，其他人開著就能觀戰' },
   chess: { ...chess, name: '西洋棋', icon: '♞', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的國王', art: 'ch', hero: '兩個人下，其他人開著就能觀戰' },
 };
@@ -158,7 +160,8 @@ export function render() {
   tick();
 }
 
-const awayHtml = (v) => (v.away ? '<div class="bd-away"><p>你太久沒動作，現在由電腦代打。</p><button class="bd-btn bd-pri" data-op="join">我回來了</button></div>' : '');
+const awayHtml = (v) => (v.paused ? `<div class="bd-away"><p>玩的人都離開了，牌局先暫停。</p>${v.can_disband ? '<button class="bd-btn bd-pri" data-op="disband">收掉這桌</button>' : ''}</div>`
+  : v.away ? '<div class="bd-away"><p>你太久沒動作，現在由電腦代打。</p><button class="bd-btn bd-pri" data-op="join">我回來了</button></div>' : '');
 
 /** 輪到我時手牌上方的倒數條；total = 這一步剛開始時剩幾秒 */
 export function timeBar(v) {
@@ -331,7 +334,10 @@ export function initBoards(openKey = '') {
   window.addEventListener('pointercancel', release, true);
   window.addEventListener('pointermove', (ev) => { if (hold && !ev.buttons) release(); }, true);
   window.addEventListener('blur', release);
-  window.addEventListener('resize', () => { if (cur && !panel.hidden && views[cur]?.game) GAMES[cur].after?.(panel, views[cur].game); });
+  // 視窗大小變了要重新對尺寸。只聽 resize 不夠：從小視窗放大回來時，resize 比解除隱藏(html.pip)早發生，那時量到的都是 0
+  const refit = () => { if (cur && panel.clientWidth && views[cur]?.game) GAMES[cur].after?.(panel, views[cur].game); };
+  window.addEventListener('resize', refit);
+  new ResizeObserver(refit).observe(panel);
   panel.addEventListener('click', onClick);
   panel.addEventListener('change', (ev) => {
     const o = ev.target.dataset?.opt;

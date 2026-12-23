@@ -58,7 +58,7 @@ def test_lobby_flow(cog):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5)])
+@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5), ('riichi', 4)])
 def test_full_game_with_away_human_and_reload(cog, game, n):
     """真人不動 → 逾時兩次後電腦代打 → 打完計入戰績；中途重開 bot 能接著打。"""
     async def go():
@@ -72,8 +72,12 @@ def test_full_game_with_away_human_and_reload(cog, game, n):
         assert cog2.rooms[key]['game'].step_seq == cog.rooms[key]['game'].step_seq
         await cog.cog_unload()
         cog = cog2
-        await cog.cog_load()                                              # 重啟後電腦要自己接著動
+        await cog.cog_load()
         room = cog.rooms[key]
+        assert room['paused'] and cog._next_bot(room) is None             # 重啟後先停著，有人連回來才繼續
+        cog.bot.act.online[CID] = {A}
+        await cog._roll_call(key)
+        assert not room['paused'] and room['deadline']
         for _ in range(400):
             g = room['game']
             if g.phase == 'gameover':
@@ -178,7 +182,7 @@ def test_spectator_disconnect_updates_list(cog):
         assert {u: m['data']['watchers'] for _, u, m in act.pushed} == {A: [], B: []}      # 下棋的人馬上收到新名單
         act.pushed.clear()
         act.online[CID].discard(B)
-        await cog.left(CID, B)                                            # 下棋的人斷線：名單沒變，不用推
+        await cog.left(CID, B)                                            # 下棋的人斷線：先等他連回來，不用推
         assert not act.pushed and len(cog.rooms[('chess', CID)]['members']) == 2
         act.online[CID].add(C)
         await call(cog, C, 'watch', 'chess')                              # 連回來又出現

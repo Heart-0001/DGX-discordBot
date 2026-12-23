@@ -1,7 +1,8 @@
-// 桌遊的規則頁(📖 規則)。大老二、UNO 在 board_rules_cards.js，象棋、西洋棋在 board_rules_duel.js。
+// 桌遊的規則頁(📖 規則)。大老二、UNO 在 board_rules_cards.js，日本麻將在 board_rules_riichi.js，象棋、西洋棋在 board_rules_duel.js。
 // 牌表 / 角色表來自 board_rules_data.js(scripts/gen_board_rules.py 從 Python 產生，不要手改)。
 import { cardRules } from './board_rules_cards.js';
 import { duelRules } from './board_rules_duel.js';
+import { riichiRules } from './board_rules_riichi.js';
 import { RULES_DATA as D } from './board_rules_data.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -87,6 +88,7 @@ export const RULES = {
     ],
   },
   ...cardRules,
+  ...riichiRules,
   ...duelRules,
 };
 

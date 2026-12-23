@@ -98,7 +98,10 @@ let volDrag = false;    // 正在拖音量條：別被伺服器推來的舊值�
 let volSent = 0;
 
 // ── 登入：authorize → 後端換 token → authenticate ──
-export async function login(sdk, clientId) {
+let relogin = null;     // bot 重啟後 sid 全部失效：用這個重新登入
+let renewed = false;    // 已經重新登入過一次還是不行，就別一直試
+export async function login(sdk, clientId, again = false) {
+  relogin = () => login(sdk, clientId, true);
   try {
     const { code } = await sdk.commands.authorize({
       client_id: clientId, response_type: 'code', state: '', prompt: 'none', scope: ['identify'],
@@ -106,7 +109,7 @@ export async function login(sdk, clientId) {
     const r = await fetch('api/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
     if (!r.ok) throw new Error(`token ${r.status}`);
     const j = await r.json();
-    await sdk.commands.authenticate({ access_token: j.access_token });
+    if (!again) await sdk.commands.authenticate({ access_token: j.access_token });      // 同一個頁面只能做一次
     sid = j.sid;
     return j.user;
   } catch (e) {
@@ -148,7 +151,18 @@ function connect() {
   sock.onmessage = (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); if (frHandlers.auth) frHandlers.auth(); if (frHandlers.conn) frHandlers.conn(true); if (bdHandlers.ready) bdHandlers.ready(); }
+    if (m.type === 'me' && m.user) renewed = false;
+    if (m.type === 'me' && !m.user && m.canAuth && sid && relogin && !renewed) {      // 本來有登入，bot 重啟過：重新登入再連，不用重開 Activity
+      renewed = true;
+      sid = '';
+      relogin().then(() => {
+        if (ws !== sock) return;
+        sock.onclose = null;
+        sock.close();
+        down();
+        connect();
+      });
+    } else if (m.type === 'me') { me = m.user; canAuth = m.canAuth; updateLock(); if (funHandlers.auth) funHandlers.auth(); if (frHandlers.auth) frHandlers.auth(); if (frHandlers.conn) frHandlers.conn(true); if (bdHandlers.ready) bdHandlers.ready(); }
     else if (m.type === 'fun') funReply(m);
     else if (m.type === 'fun-push') { if (funHandlers.push) funHandlers.push(m.what, m.data); }
     else if (m.type === 'board') bdReply(m);

@@ -133,7 +133,7 @@ def test_voice_permission_and_outsider_restrictions(env):
     assert unauth['ok'] and unauth['data']['exists'] is False and unauth['data']['logged_in'] is False
 
     act.pushed.clear()
-    asyncio.run(cog._push_room(CID))
+    asyncio.run(cog._push(CID))
     assert {u for _, u, _ in act.pushed} == {1}
 
     # 已入座玩家暫離語音仍可操作 / 重連，不被踢掉

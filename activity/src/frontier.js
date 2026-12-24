@@ -389,7 +389,7 @@ function build() {
     <div class="fr-bg-layer" aria-hidden="true">${artHtml(ART.table_bg, '', 'fr-bg-img')}</div>
     <header class="fr-head">
       <button id="fr-back" class="fr-btn fr-sm" hidden>‹<span>&nbsp;房間</span></button>
-      <div class="fr-title"><b>🤠 荒野槍聲</b><span id="fr-sub" class="fr-sub"></span></div>
+      <div class="fr-title">${artHtml(ART.logo, '🤠', 'fr-tlogo')}<b>荒野槍聲</b><span id="fr-sub" class="fr-sub"></span></div>
       <div id="fr-say" class="fr-say" role="status" aria-live="polite"></div>
       <div class="fr-head-r">
         <span id="fr-conn" class="fr-conn" role="status" aria-live="polite" hidden>⚠️ 連線中斷，重新連線中…</span>
@@ -430,6 +430,7 @@ function build() {
   $('fr-close').onclick = close;
   $('fr-back').onclick = () => { if (state?.room) go(0); else { fab.onclick(); close(); } };      // 房間 → 房間列表 → 桌遊選單
   $('fr-rules-btn').onclick = () => openRules('frontier');
+  panel.addEventListener('click', (ev) => { if (ev.target.closest('[data-rules]')) openRules('frontier'); });
   $('fr-disband').onclick = () => {
     const b = $('fr-disband');
     if (b.dataset.arm === '1') {
@@ -604,7 +605,7 @@ function render() {
 
   if (nextMode !== 'table') say.innerHTML = '';
   if (nextMode === 'lobby') {
-    sub.textContent = state.status === 'lobby' ? `${hostOf(state)} 的房間` : '選一間房';
+    sub.textContent = '';
     renderLobby(body);
   } else if (nextMode === 'gameover') {
     sub.textContent = `結算・${g.winner_name || ''}勝`;
@@ -634,80 +635,54 @@ function render() {
   updateConnBadge();
 }
 
-function statsHtml(m) {
+/** 名單右邊那一欄：勝敗，下面一行是最強和最常玩的角色 */
+function recordHtml(m) {
+  if (m.bot) return '電腦玩家';
   const st = m.stats;
-  if (!st) return '';
-  const head = `<div class="fr-st-name">${esc(m.name)}</div>`;
-  if (!st.games) return `<div class="fr-st-card">${head}<div class="fr-muted fr-st-line">還沒有戰績</div></div>`;
-  const best = st.best_char ? `<div class="fr-st-line">🏆 <span>勝率最高 </span><b>${esc(st.best_char.name)}</b> <small>${st.best_char.rate}%（${st.best_char.wins}/${st.best_char.games}）</small></div>` : '';
-  const top = st.top_char ? `<div class="fr-st-line">🎭 <span>最常玩 </span><b>${esc(st.top_char.name)}</b> <small>${st.top_char.games} 場</small></div>` : '';
-  return `<div class="fr-st-card">${head}<div class="fr-st-line">📊 <b>${st.wins}</b> 勝 <b>${st.games - st.wins}</b> 敗 <span class="fr-st-rate">${st.rate}%</span></div>${best}${top}</div>`;
+  if (!st?.games) return '還沒有紀錄';
+  const chars = [st.best_char && `最強 ${esc(st.best_char.name)} ${st.best_char.rate}%`, st.top_char && `最常玩 ${esc(st.top_char.name)}`].filter(Boolean).join('，');
+  return `${st.games} 場 ${st.wins} 勝，勝率 ${st.rate}%${chars ? `<small>${chars}</small>` : ''}`;
 }
 
+// 房間列表和大廳：排法、樣式跟其他桌遊共用(boards.css 的 .bd-lobby、.bd-card…)，改這裡要跟 boards.js 的 lobbyHtml 對一下
 function renderLobby(body) {
-  const loggedIn = state.logged_in || mockMode;
-  const members = state.members || [];
-  const opts = state.options || { exp_frontier: false, exp_events: false };
-  const need = Math.max(0, state.min_players - members.length);
-  const memberRows = members.length
-    ? members.map((m, i) => `<div class="fr-lrow">
-        <span class="fr-seat-no">#${i + 1}</span>
-        <span class="fr-lname">${esc(m.name)}${m.uid === state.my_uid ? ' <em>(你)</em>' : ''}${m.bot ? ' <em>(隨便出牌)</em>' : ''}</span>
-        ${m.uid === state.host ? '<span class="fr-badge fr-b-gold">房主</span>' : ''}
-      </div>`).join('')
-    : '<div class="fr-muted fr-empty">目前還沒有房間，按下方按鈕開一桌吧！</div>';
+  const v = state;
+  const loggedIn = v.logged_in || mockMode;
+  const members = v.members || [];
+  const opts = v.options || {};
+  const host = v.is_host || mockMode;
+  const full = members.length >= v.max_players, bot = members.some((m) => m.bot);
+  const opt = (k, name, text) => `<label><input type="checkbox" data-opt="${k}"${opts[k] ? ' checked' : ''}${host ? '' : ' disabled'}><span><b>${name}</b><small>${text}</small></span></label>`;
+  const btn = (op, text, cls = '', off = false) => `<button class="bd-btn ${cls}" data-op="${op}"${off ? ' disabled' : ''}>${text}</button>`;
 
-  const statCards = members.map(statsHtml).join('');
-  const canEditOpts = state.status === 'lobby' && (state.is_host || mockMode);
-  const optBox = state.status === 'lobby' ? `<div class="fr-opts">
-    <div class="fr-opts-h"><b>遊戲模組</b>${canEditOpts ? '<small>房主可切換</small>' : '<small>由房主決定</small>'}</div>
-    <label class="fr-opt-row">
-      <input type="checkbox" data-opt="exp_frontier"${opts.exp_frontier ? ' checked' : ''}${canEditOpts ? '' : ' disabled'}>
-      <span><b>🌵 邊城擴充</b><small>新增 25 張牌（綠色裝備／💰 成本牌）、8 名角色、支援 3／8 人局</small></span>
-    </label>
-    <label class="fr-opt-row">
-      <input type="checkbox" data-opt="exp_events"${opts.exp_events ? ' checked' : ''}${canEditOpts ? '' : ' disabled'}>
-      <span><b>📜 事件牌堆</b><small>第 2 輪起每輪翻開一張全場事件（最後固定為「最後的黃昏」）</small></span>
-    </label>
-  </div>` : '';
-
-  let actions = '';
-  const list = !state.room && loggedIn && !mockMode ? `<div class="fr-cb-h"><b>房間</b></div>${listHtml(state, 'fr-btn', 'fr-primary')}` : '';
+  let card;
   if (!loggedIn) {
-    actions = '<p class="fr-warn">請先完成 Discord 授權登入才能建立或加入牌桌（重開 Activity 時按「授權」）。</p>';
-  } else if (state.status === 'none') {
-    actions = '<button class="fr-btn fr-primary" data-op="create">🤠 建立牌桌</button>';
+    card = '<h3>房間</h3><p class="bd-note">要先授權登入才能玩。重開 Activity，在跳出的視窗按「授權」。</p>';
+  } else if (v.status === 'none') {
+    card = `<h3>房間</h3>${mockMode ? btn('create', '＋ 開新房間', 'bd-pri') : listHtml(v, 'bd-btn', 'bd-pri')}`;
   } else {
-    const joinLeave = state.joined
-      ? '<button class="fr-btn" data-op="leave">離開</button>'
-      : '<button class="fr-btn fr-primary" data-op="join">加入牌桌</button>';
-    const startBtn = state.is_host
-      ? `<button class="fr-btn fr-gold" data-op="start"${state.can_start ? '' : ' disabled'}>開始遊戲（${members.length}/${state.min_players}–${state.max_players}）</button>`
-      : '';
-    const botBtns = state.is_host && state.status === 'lobby'
-      ? `<button class="fr-btn" data-op="add_bot"${members.length >= state.max_players ? ' disabled' : ''}>🤖 加電腦</button>${members.some((m) => m.bot) ? '<button class="fr-btn" data-op="remove_bot">🤖 減電腦</button>' : ''}`
-      : '';
-    actions = `${joinLeave}${botBtns}${startBtn}`;
+    const need = v.min_players - members.length, over = members.length - v.max_players;
+    const hint = v.joined ? (need > 0 ? `還差 ${need} 個人才能開始` : over > 0 ? `最多 ${v.max_players} 個人，多了 ${over} 個` : host ? '' : '等房主開始遊戲') : full ? '座位滿了，留在這裡就能觀戰。' : '';
+    const btns = (v.is_host ? btn('start', '開始遊戲', 'bd-pri', !v.can_start) + btn('add_bot', '🤖 加電腦', '', full) + (bot ? btn('remove_bot', '減電腦') : '') : '')
+      + (v.joined ? btn('leave', '離開') : full && !bot ? '' : btn('join', full ? '加入，電腦讓位' : '加入', 'bd-pri'));
+    card = `<h3><span class="bd-room"><span>${esc(hostOf(v))}</span> 的房間</span><small>${members.length}/${v.max_players}</small></h3>
+      <ol class="bd-members">${members.map((m, i) => `<li><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name.replace(/^🤖\s*/u, ''))}${m.uid === v.my_uid ? '（你）' : ''}</span>
+        ${m.uid === v.host ? '<span class="bd-chip">房主</span>' : ''}<span class="bd-rate">${recordHtml(m)}</span></li>`).join('')}</ol>
+      <fieldset class="bd-opts"><legend>擴充${host ? '' : '（房主決定）'}</legend>
+        ${opt('exp_frontier', '🌵 邊城擴充', '多 25 張牌、8 名角色，3–8 人')}${opt('exp_events', '📜 事件牌堆', '第 2 輪起，每輪翻一張事件')}</fieldset>
+      ${hint ? `<p class="bd-note">${hint}</p>` : ''}${v.watchers?.length ? `<p class="bd-note">👀 ${v.watchers.map(esc).join('、')} 在看</p>` : ''}
+      <div class="bd-row">${btns}</div>`;
   }
-
-  body.innerHTML = `<div class="fr-lobby">
-    <div class="fr-hero">
-      <div class="fr-hero-logo">${artHtml(ART.logo, '🤠', 'fr-logo-art')}</div>
-      <h2>荒野槍聲</h2>
-      <p class="fr-muted">${opts.exp_frontier ? '3–8' : '4–7'} 人西部身分卡牌對決｜隱藏身分 × 座位距離 × 裝備與反擊</p>
-      ${mockMode ? '<span class="fr-badge fr-b-info">Mock 試玩模式（本地假資料）</span>' : ''}
-    </div>
-    <div class="fr-lobby-cols${statCards ? ' fr-has-stats' : ''}">
-    <div class="fr-cardbox">${list || `
-      <div class="fr-cb-h"><b>目前玩家（${members.length}/${state.max_players}）</b>${need && state.status === 'lobby' ? `<small>還差 ${need} 人</small>` : ''}</div>
-      <div class="fr-llist">${memberRows}</div>
-      ${optBox}
-      ${state.watchers?.length ? `<p class="fr-muted fr-crowd">👀 ${state.watchers.map(esc).join('、')} 在看</p>` : ''}
-      <div class="fr-actions">${actions}</div>`}
-    </div>
-    ${statCards ? `<div class="fr-cardbox fr-statbox"><div class="fr-cb-h"><b>📊 戰績</b><small><span>🏆 勝率最高　🎭 最常玩　</span>電腦不算</small></div>${statCards}</div>` : ''}
-    </div>
-  </div>`;
+  // 手機的名單旁邊放不下戰績，放在最下面另一張卡片
+  const played = v.status === 'none' ? [] : members.filter((m) => m.stats?.games);
+  const rec = played.length ? `<div class="bd-card fr-rec"><h3>戰績</h3><ol class="bd-members">${played.map((m) => `<li><span class="bd-mname">${esc(m.name)}</span><span class="fr-rec-t">${recordHtml(m)}</span></li>`).join('')}</ol></div>` : '';
+  const listTop = body.querySelector('.rm-list')?.scrollTop || 0;
+  body.innerHTML = `<div class="fr-bd"><div class="bd-lobby" data-n="${members.length}">
+    <div class="bd-hero">${artHtml(ART.logo, '🤠', 'bd-art bd-logo')}<h2>荒野槍聲</h2><p>藏好身分、挑對時機，跟你的陣營一起活到最後</p>
+      <p class="bd-facts">4–7 人（擴充 3–8），30–60 分</p><button class="bd-btn bd-quiet" data-rules>📖 看規則</button></div>
+    <div class="bd-card">${card}</div>${rec}
+  </div></div>`;
+  if (listTop) { const ul = body.querySelector('.rm-list'); if (ul) ul.scrollTop = listTop; }
 }
 
 function arrangeOthers(players, myUid) {

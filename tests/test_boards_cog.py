@@ -49,7 +49,7 @@ def test_lobby_flow(cog):
         assert (await call(cog, A, 'leave'))['ok'] is False
         assert (await call(cog, A, 'act', seq=-1, action={}))['ok'] is False
         hub = await call(cog, A, 'hub')
-        assert hub['data']['rooms']['dusk'] == {'status': 'playing', 'n': 5}
+        assert hub['data']['rooms']['dusk'] == {'status': 'playing', 'n': 5, 'rooms': 1}
         assert (await call(cog, B, 'disband'))['ok'] is False
         del cog.bot.guild.voice_map[A]                                    # 房主離開語音 → 其他人可以解散
         assert (await call(cog, B, 'disband'))['ok']
@@ -58,7 +58,7 @@ def test_lobby_flow(cog):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5), ('riichi', 4)])
+@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5), ('riichi', 4), ('riichi', 3)])
 def test_full_game_with_away_human_and_reload(cog, game, n):
     """真人不動 → 逾時兩次後電腦代打 → 打完計入戰績；中途重開 bot 能接著打。"""
     async def go():
@@ -67,7 +67,7 @@ def test_full_game_with_away_human_and_reload(cog, game, n):
         for _ in range(n - 1):
             await call(cog, A, 'add_bot', game)
         await call(cog, A, 'start', game)
-        key = (game, CID)
+        key = (game, CID, 1)
         cog2 = boards.BoardsCog(cog.bot)                                  # 模擬重啟
         assert cog2.rooms[key]['game'].step_seq == cog.rooms[key]['game'].step_seq
         await cog.cog_unload()
@@ -132,7 +132,7 @@ def quick(monkeypatch):
 
 async def move(cog, game='xiangqi'):
     """輪到的真人走第一個合法走法。"""
-    g = cog.rooms[(game, CID)]['game']
+    g = cog.rooms[(game, CID, 1)]['game']
     uid = g.pending_uids()[0]
     o = g._pos.out(g._pos.legal()[0])
     return await call(cog, uid, 'act', game, seq=g.step_seq, action={'action': 'move', **o})
@@ -155,7 +155,7 @@ def test_duel_spectators(cog):
         assert (await move(cog))['ok']
         seen = {u: m['data']['game'] for _, u, m in cog.bot.act.pushed}
         assert {A, B, C} <= set(seen) and seen[C]['me'] is None and not seen[C]['legal'] and len(seen[C]['moves']) == 1
-        g = cog.rooms[('xiangqi', CID)]['game']
+        g = cog.rooms[('xiangqi', CID, 1)]['game']
         r = await call(cog, C, 'act', 'xiangqi', seq=g.step_seq, action={'action': 'resign'})
         assert not r['ok'] and g.phase == 'playing'                       # 觀戰的人不能動
         await call(cog, C, 'watch', 'xiangqi', on=False)
@@ -183,7 +183,7 @@ def test_spectator_disconnect_updates_list(cog):
         act.pushed.clear()
         act.online[CID].discard(B)
         await cog.left(CID, B)                                            # 下棋的人斷線：先等他連回來，不用推
-        assert not act.pushed and len(cog.rooms[('chess', CID)]['members']) == 2
+        assert not act.pushed and len(cog.rooms[('chess', CID, 1)]['members']) == 2
         act.online[CID].add(C)
         await call(cog, C, 'watch', 'chess')                              # 連回來又出現
         assert (await call(cog, A, 'state', 'chess'))['data']['watchers'] == [f'U{C}']
@@ -199,7 +199,7 @@ def test_duel_rematch_stats_and_seat_change(cog):
         r = await call(cog, B, 'join', 'chess')                           # 真人進來，電腦讓位
         assert r['ok'] and [m['bot'] for m in r['data']['members']] == [False, False]
         await call(cog, A, 'start', 'chess')
-        room = cog.rooms[('chess', CID)]
+        room = cog.rooms[('chess', CID, 1)]
         first = room['game'].players[0]['uid']
         await call(cog, A, 'act', 'chess', seq=room['game'].step_seq, action={'action': 'resign'})
         assert room['game'].winner_uids == [B]
@@ -225,7 +225,7 @@ def test_duel_bot_undo_while_thinking(cog, monkeypatch):
         await call(cog, A, 'add_bot', 'xiangqi')
         await call(cog, A, 'options', 'xiangqi', options={'first': 'host', 'level': 'hard', 'clock': 'nope'})
         await call(cog, A, 'start', 'xiangqi')
-        key = ('xiangqi', CID)
+        key = ('xiangqi', CID, 1)
         g = cog.rooms[key]['game']
         await move(cog)
         await asyncio.wait_for(cog._bots[key], 5)
@@ -263,8 +263,8 @@ def test_duel_bot_failure_falls_back(cog, monkeypatch):
         await call(cog, A, 'add_bot', 'chess')
         await call(cog, A, 'options', 'chess', options={'first': 'guest'})
         await call(cog, A, 'start', 'chess')
-        await asyncio.wait_for(cog._bots[('chess', CID)], 5)
-        assert len(cog.rooms[('chess', CID)]['game'].s['moves']) == 1
+        await asyncio.wait_for(cog._bots[('chess', CID, 1)], 5)
+        assert len(cog.rooms[('chess', CID, 1)]['game'].s['moves']) == 1
         await cog.cog_unload()
     asyncio.run(go())
 
@@ -276,7 +276,7 @@ def test_duel_clock_survives_restart(cog):
         await call(cog, A, 'options', 'xiangqi', options={'clock': '5'})
         r = await call(cog, A, 'start', 'xiangqi')
         assert 299 <= r['data']['deadline'] - r['data']['now'] <= 300
-        key = ('xiangqi', CID)
+        key = ('xiangqi', CID, 1)
         cog.rooms[key]['deadline'] -= 100                                 # 當作已經想了 100 秒
         await move(cog)
         assert 202 <= cog.rooms[key]['game'].s['clock'][0] <= 203
@@ -295,7 +295,7 @@ def test_duel_clock_survives_restart(cog):
 def test_totals_add_up_and_reset(cog):
     async def go():
         nonlocal cog
-        key = ('bigtwo', CID)
+        key = ('bigtwo', CID, 1)
         await call(cog, A, 'join', 'bigtwo')
         await call(cog, B, 'join', 'bigtwo')
         await call(cog, A, 'add_bot', 'bigtwo')
@@ -346,7 +346,7 @@ async def uno_room(cog, g, monkeypatch, speed):
     for _ in g.players[1:]:
         await call(cog, A, 'add_bot', 'uno')
     await call(cog, A, 'start', 'uno')
-    room = cog.rooms[('uno', CID)]
+    room = cog.rooms[('uno', CID, 1)]
     room['game'] = g
     g._plan()
     monkeypatch.setattr(boards, 'SPEED', speed)
@@ -370,7 +370,7 @@ def test_bot_catches_but_waits_for_the_human(cog, monkeypatch):
                 if shout:
                     r = await call(cog, A, 'act', 'uno', seq=0, action={'action': 'uno'})        # 畫面慢一步也收
                     assert r['ok'] and g.s['open'] is None and g.bot_extra() is None
-                await asyncio.wait_for(cog._bots[('uno', CID)], 5)                               # 電腦打到又輪到 A
+                await asyncio.wait_for(cog._bots[('uno', CID, 1)], 5)                               # 電腦打到又輪到 A
                 assert room['game'] is g and isinstance(g, UnoGame)
                 n = len(g.players[0]['hand'])
                 caught += not shout and n >= 3

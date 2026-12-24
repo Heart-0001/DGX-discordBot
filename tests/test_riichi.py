@@ -95,9 +95,13 @@ def test_riichi_kan_must_keep_waits():
 
 # ── 牌局：指定牌山 ──
 def table(hands, draws='', top='', length='east', seat0=0, **opts):
-    """hands = 四家手牌(None = 隨便補)，draws = 接下來依序摸的牌，top = 嶺上牌。"""
-    g = RiichiGame([(i + 1001, f'P{i}') for i in range(4)], {'length': length, **opts}, random.Random(3))
+    """hands = 每一家的手牌(三份 = 三人麻將；None = 隨便補)，draws = 接下來依序摸的牌，top = 嶺上牌。"""
+    n = len(hands)
+    g = RiichiGame([(i + 1001, f'P{i}') for i in range(n)], {'length': length, **opts}, random.Random(3))
     box = Box()
+    if n == 3:
+        for k in range(1, 8):
+            del box.left[k]                                # 三人沒有二萬到八萬
     fixed = [box.take(h) if h else None for h in hands]
     nxt, rin = box.take(draws), box.take(top)
     rest = [t for v in box.left.values() for t in v]
@@ -319,7 +323,7 @@ def test_prefs_reset_each_hand():
     for name in ('win', 'nocall', 'cut'):
         g.any_pref(1, {'name': name, 'on': True})
     g._deal()
-    assert g.players[1]['pref'] == {'win': True, 'nocall': False, 'cut': False}
+    assert g.players[1]['pref'] == {'win': True, 'nocall': False, 'cut': False, 'north': False}
 
 
 def test_view_hides_hands_and_wall():
@@ -398,7 +402,7 @@ def test_soft_steps_do_not_count_as_away(tmp_path, monkeypatch):
         for i in range(4):
             await cog.op(FakeWS(), GID, CID, {'id': 1001 + i, 'name': f'P{i}'}, {'id': 1, 'op': 'join', 'game': 'riichi'})
         await cog.op(FakeWS(), GID, CID, {'id': 1001, 'name': 'P0'}, {'id': 1, 'op': 'start', 'game': 'riichi'})
-        key = ('riichi', CID)
+        key = ('riichi', CID, 1)
         room = cog.rooms[key]
         for wall, soft in ((table([JUNK, None, 'PP 234m 456p 678s 9s 1m', None], 'P'), True), (table([JUNK] + [None] * 3), False)):
             g = room['game'] = wall
@@ -484,3 +488,227 @@ def test_two_auto_winners_are_never_asked():
         g.any_pref(i, {'name': 'win', 'on': True})
     cut(g, 0, '5s')
     assert not g.view(1002)['pending']['mine'] and not g.view(1003)['pending']['mine']
+
+
+# ── 三人麻將 ──
+TEN = '234p 567p 678s 34s 55s'                               # 聽 2、5 索，平和
+OFF = '19m 147p 258p 369s EW'                                # 離聽牌很遠，沒有北
+OFF2 = '19m 258p 369p 147s SW'
+
+
+def names(w):
+    return [y for y, _ in w['yaku']]
+
+
+def passes(g):
+    while g.pending['kind'] == 'call':
+        do(g, g.pending['seats'][0], do='pass')
+
+
+def test_three_setup():
+    g = RiichiGame([(i + 1, 'x') for i in range(3)], {}, random.Random(1))
+    tiles = [*g.s['wall'], *g.s['rinshan'], *g.s['dora'], *g.s['ura'], *(t for p in g.players for t in p['hand'])]
+    assert len(tiles) == len(set(tiles)) == 108 and not any(1 <= t >> 2 <= 7 for t in tiles)
+    assert len(g.s['wall']) == 108 - 39 - 14 - 1 and [p['score'] for p in g.players] == [35000] * 3
+    assert R.dora_of(0, True) == 8 and R.dora_of(32, True) == 0 and R.dora_of(0) == 1
+    assert [RiichiGame.check(n, {}) == '' for n in (2, 3, 4, 5)] == [False, True, True, False]
+    assert R.shanten(R.counts([0, 32, 33]), 3, True) == 1 and R.waits(R.counts(Box().take('19m 99m')), None) == [0]
+
+
+def test_three_no_chi_but_pon():
+    g = table([OFF, '23p 9p 456p 789s 1s EEW', '11p 99m 258s 369s FFC'], '4s')
+    cut(g, 0, '1p')
+    assert [(i, sorted(o)) for i, o in g.pending['opts']] == [(2, ['pon'])]       # 下家有 23 筒也不能吃
+    do(g, 2, do='pon', tiles=use(g, 2, '1p', '1p'))
+    assert not g.pending['opts']['north'] and g.players[2]['melds'][0]['from'] == 0
+
+
+def test_pull_north():
+    g = table(['19m 147p 258p 369s NN', OFF2, None], '1s', '1p N')
+    wall, last = len(g.s['wall']), g.s['wall'][-1]
+    g.players[1]['ippatsu'] = True
+    assert g.pending['opts']['north']
+    do(g, 0, do='north')
+    p = g.players[0]
+    assert len(p['north']) == 1 and len(p['hand']) == 14 and g.s['drawn'] >> 2 == 9 and g.s['dora_n'] == 1
+    assert len(g.s['wall']) == wall - 1 and last in g.s['rinshan'] and len(g.s['rinshan']) == 4
+    assert not g.players[1]['ippatsu'] and not any(x['virgin'] for x in g.players)
+    do(g, 0, do='north')
+    do(g, 0, do='north')                                     # 補到的北可以再拔
+    assert len(p['north']) == 3 and len(p['hand']) == 14 and p['river'] == [] and len(g.s['wall']) == wall - 3
+    assert len(g.view(1002)['players'][0]['north']) == 3
+
+
+def test_pull_more_than_four_times():
+    """拔北加槓可能補超過四張：從牌山尾巴補進來的接著用。"""
+    g = table(['NNNN 1111p 9999p 5s', None, None], '5s')
+    for _ in range(4):
+        do(g, 0, do='north')
+    do(g, 0, do='kan', k=9)
+    do(g, 0, do='kan', k=17)
+    p = g.players[0]
+    assert len(p['north']) == 4 and len(p['melds']) == 2 and len(p['hand']) == 8 and len(g.s['rinshan']) == 4
+    tiles = [*g.s['wall'], *g.s['rinshan'], *g.s['dora'], *g.s['ura'], *p['north'], *(t for m in p['melds'] for t in m['tiles']), *(t for x in g.players for t in x['hand'])]
+    assert len(tiles) == len(set(tiles)) == 108
+
+
+def test_north_is_dora_not_yaku():
+    base = {'tsumo': False, 'seat': 1, 'round': 0, 'three': True}
+    box = Box()
+    meld = [{'type': 'pon', 'tiles': box.take('222p')}]
+    h = box.take('456p 678s 99s 34s')
+    win = box.take('5s')[0]
+    assert R.evaluate([*h, win], meld, win, {**base, 'north': 3}) is None        # 只有北不能和
+    box = Box()
+    h, win = box.take(TEN), box.take('2s')[0]
+    got = R.evaluate([*h, win], [], win, {**base, 'riichi': 1, 'north': 2, 'dora': [4 * 29]})
+    assert ['拔北', 2] in got['yaku'] and ['寶牌', 2] in got['yaku']               # 指示牌是西：每張北再加一翻
+    box = Box()
+    h, win = box.take('NNN 234p 567p 34s 55s'), box.take('2s')[0]
+    assert R.evaluate([*h, win], [], win, {**base, 'seat': 2}) is None            # 北刻子不是役
+
+
+def test_rinshan_after_north():
+    g = table(['234p 567p 678s 34s 5s N', OFF, OFF2], '5s', '2s')
+    do(g, 0, do='north')
+    do(g, 0, do='tsumo')
+    r = g.s['result']
+    w = r['wins'][0]
+    assert '嶺上開花' in names(w) and ['拔北', 1] in w['yaku'] and '天和' not in names(w)
+    assert r['delta'][1] == r['delta'][2] == -r['delta'][0] // 2                 # 兩家付，沒有第三家
+
+
+def test_ron_on_pulled_north():
+    g = table(['19m 147p 258p 369s EN', '234p 567p 678s 555s N', '111p 999p 111s 99s NN'], '4p')
+    do(g, 0, do='north')
+    assert [i for i, _ in g.pending['opts']] == [2]                               # 1 號只有單騎、沒有役
+    assert g.view(1001)['pending']['seats'] == [] and '"ron"' not in json.dumps(g.view(1002))
+    do(g, 2, do='ron')
+    r = g.s['result']
+    w = r['wins'][0]
+    assert r['from'] == 0 and '搶槓' not in names(w) and '四暗刻' not in names(w) and '三暗刻' in names(w)
+    assert g.players[0]['north'] == [] and '拔北' not in names(w)
+    g = table(['19m 147p 258p 369s EN', '234p 567p 678s 555s N', '111p 999p 111s 99s NN'], '4p')
+    do(g, 0, do='north')
+    do(g, 2, do='pass')
+    assert g.pending['seats'] == [0] and g.players[2]['temp'] and g.furiten(2) and g.furiten(1)
+
+
+def test_riichi_only_pulls_the_drawn_north():
+    g = table([TEN, OFF, OFF2], '9p 1p 1p N')
+    t = next(t for t in g.pending['opts']['riichi'] if t >> 2 == 17)
+    do(g, 0, do='riichi', tile=t)
+    passes(g)
+    for seat in (1, 2):
+        do(g, seat, do='discard', tile=g.s['drawn'])
+        passes(g)
+    assert g.players[0]['ippatsu'] and g.pending['seats'] == [0] and g.pending['opts']['north']
+    assert g._auto(0) is None                                                     # 有得選，不會自己打掉
+    g.any_pref(0, {'name': 'north', 'on': True})
+    assert g._auto(0) == {'do': 'north'}
+    do(g, 0, do='north')
+    assert not g.players[0]['ippatsu'] and g.players[0]['riichi'] and len(g.players[0]['north']) == 1
+
+
+def test_three_payments():
+    g = table([None] * 3)
+    pay = lambda seat, base, frm, honba=0: g._pay(seat, {'base': base, 'yakuman': 0, 'yaku': []}, frm, honba)
+    assert pay(1, 2000, None) == [-4000, 6000, -2000] and pay(0, 2000, None) == [8000, -4000, -4000]
+    assert pay(1, 2000, None, 1) == [-4100, 6200, -2100] and pay(1, 2000, 2, 1) == [0, 8300, -8300]
+    g.players[1]['pao'] = [['大三元', 2]]
+    big = {'base': 8000, 'yakuman': 1, 'yaku': [['大三元', 1]]}
+    assert g._pay(1, big, None, 1) == [0, 24200, -24200] and g._pay(1, big, 0, 1) == [-16000, 32300, -16300]
+
+
+def test_three_noten_and_nagashi():
+    for ten, want in (([0], [2000, -1000, -1000]), ([0, 2], [1000, -2000, 1000]), ([], [0, 0, 0]), ([0, 1, 2], [0, 0, 0])):
+        g = table([None] * 3)
+        for i, p in enumerate(g.players):
+            p.update(waits=[9] if i in ten else [], river=[{'t': 60, 'cut': True, 'riichi': False, 'called': False}])
+        g._exhausted()
+        assert g.s['result']['delta'] == want
+    g = table([None] * 3)
+    for i, p in enumerate(g.players):
+        p.update(waits=[], river=[{'t': 120 if i == 1 else 60, 'cut': True, 'riichi': False, 'called': False}])
+    g._exhausted()
+    assert g.s['result']['name'] == '流局滿貫' and g.s['result']['delta'] == [-4000, 6000, -2000]
+
+
+def test_three_ends():
+    def ends(scores, rnd, kyoku, stay=False):
+        g = table([None] * 3)
+        g.s.update(round=rnd, kyoku=kyoku)
+        for p, x in zip(g.players, scores):
+            p['score'] = x
+        return g._ends(stay, False)
+    assert not ends([45000, 30000, 30000], 0, 1) and ends([45000, 30000, 30000], 0, 2)
+    assert not ends([39000, 33000, 33000], 0, 2) and ends([39000, 33000, 33000], 1, 2)       # 延長最多一圈
+    assert ends([30000, 30000, 45000], 0, 2, True) and not ends([45000, 30000, 30000], 0, 2, True)
+    g = table([None] * 3)
+    for p, x in zip(g.players, (30000, 45000, 30000)):
+        p['score'] = x
+    g._final()
+    assert g.points() == {1002: 25.0, 1001: -5.0, 1003: -20.0}
+
+
+def test_three_riichi_does_not_abort():
+    g = table([None] * 3)
+    for p in g.players:
+        p['riichi'] = 1
+        p['river'] = [{'t': 108, 'cut': True, 'riichi': False, 'called': False}]
+    assert g._abortive() == ''
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_three_full_games(seed):
+    rng = random.Random(seed)
+    g = RiichiGame([(i + 1, f'B{i}') for i in range(3)], {'length': ('east', 'south')[seed % 2]}, rng)
+    for _ in range(6000):
+        if g.phase == 'gameover':
+            break
+        assert sum(p['score'] for p in g.players) + 1000 * g.s['sticks'] == 105000
+        g = RiichiGame.from_dict(json.loads(json.dumps(g.to_dict()))) if rng.random() < .02 else g
+        seat = g.pending['seats'][0]
+        g.act(g.players[seat]['uid'], g.bot_action(seat))
+        for uid in (1, 2, 3, 99):
+            g.view(uid)
+    assert g.phase == 'gameover' and abs(sum(g.points().values())) < .01
+
+
+def test_old_four_player_save_still_loads():
+    def old(g):
+        d = json.loads(json.dumps(g.to_dict()))
+        for p in d['players']:
+            del p['north'], p['pref']['north']
+        if d['pending']['kind'] == 'turn':
+            del d['pending']['opts']['north']
+        for w in (d['result'] or {}).get('wins', []):
+            del w['north']
+        return RiichiGame.from_dict(d)
+    g = old(table([None] * 4))
+    g.view(1001)
+    assert g.bot_extra() is None and g.bot_action(0)
+    do(g, 0, do='discard', tile=g.s['drawn'])
+    g = table(['234p 567p 678s 34s 55s', None, None, None], '2s')
+    do(g, 0, do='tsumo')
+    assert old(g).view(1001)['result']['wins'][0]['north'] == []
+
+
+def test_hints_are_fresh_while_others_decide():
+    """拔北、加槓之後等別人要不要榮，自己看到的聽牌提示要照現在的手牌算(agy 找到的)。"""
+    g = table(['234p 567p 678s 34s 5s N', '111p 999p 111s 99s NN', None], '5s')
+    do(g, 0, do='north')
+    assert g.pending['kind'] == 'call' and [w['k'] for w in g.view(1001)['hints']['waits']] == [19, 22, 25]
+    g = table(['234p 567p 678s 99s NN', '111p 999p 111s 99s NN', None], '1p'.replace('1p', '3p'))
+    do(g, 0, do='north')
+    assert g.pending['kind'] == 'call' and not (g.view(1001)['hints'] or {}).get('waits')
+
+
+def test_bot_counts_waits_after_the_cut():
+    """手上四張打一張立直，聽的牌包含打掉的那種，也算得出來。"""
+    g = table(['222p 34p 456s 789s 55s', OFF.replace('258p', '368p'), None], '2p')
+    t = next(t for t in g.players[0]['hand'] if t >> 2 == 10)
+    held = [v - (k == 10) for k, v in enumerate(g._held(g.players[0]))]
+    assert R.waits(R.counts([x for x in g.players[0]['hand'] if x != t]), held) == [10, 13, 22]
+    g.pending['opts']['tsumo'] = False                     # 這手其實已經和了；只看立直那一步算不算得出來
+    assert g.bot_action(0)['do'] == 'riichi'

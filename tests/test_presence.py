@@ -25,7 +25,7 @@ class Clock:
 class Table:
     """一張桌子的共用操作；kind = 桌遊的 key 或 'frontier'。"""
     def __init__(self, kind, cog):
-        self.kind, self.cog, self.key = kind, cog, CID if kind == 'frontier' else (kind, CID)
+        self.kind, self.cog, self.key = kind, cog, (kind, CID, 1)
 
     @property
     def room(self):
@@ -37,7 +37,7 @@ class Table:
 
     async def op(self, uid, op, **kw):
         ws = FakeWS()
-        m = {'id': 1, 'op': 'state' if op == 'watch' and self.kind == 'frontier' else op, 'game': self.kind, **kw}
+        m = {'id': 1, 'op': op, 'game': self.kind, **kw}
         await self.cog.op(ws, GID, CID, {'id': uid, 'name': f'U{uid}'}, m)
         return ws.sent[-1]
 

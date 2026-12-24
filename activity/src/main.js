@@ -5,7 +5,7 @@ import { login, startLive } from './live.js';
 import { initFun } from './fun.js';
 import { initFrontier } from './frontier.js';
 import { initBoards } from './boards.js';
-import { isMobile, keepAlive, setSdk } from './phone.js';
+import { isMobile, keepAlive, screenInfo, setSdk } from './phone.js';
 
 // 機器人量到的位置 = 已送出的音框。實測(2026-10-08)歌詞要比這個位置早 0.25 秒亮才對得上耳朵，
 // 所以預設提前 0.25 秒；使用者可用右下角 ± 再微調(存在 localStorage)。
@@ -320,7 +320,9 @@ async function main() {
     let first = true;
     const ask = async () => {
       try {
-        const q = `c=${encodeURIComponent(sdk.channelId || '')}${first ? '&first=1' : ''}`;
+        let info = '';
+        if (first) try { info = '&first=1' + screenInfo(); } catch (e) { info = '&first=1'; }
+        const q = `c=${encodeURIComponent(sdk.channelId || '')}${info}`;
         first = false;
         const r = await fetch(`api/mode?${q}`);
         const j = await r.json();

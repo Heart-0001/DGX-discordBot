@@ -40,4 +40,17 @@ export function keepAlive(now, connect, ping = () => {}) {
   });
 }
 
+/** 手機回報的畫面大小和安全區(上,右,下,左；d = Discord 給的、e = 瀏覽器給的)，跟著第一次詢問送出，記在 bot.log，排版不對時才查得到原因 */
+export function screenInfo() {
+  if (!isMobile) return '';
+  const sides = ['top', 'right', 'bottom', 'left'], css = getComputedStyle(document.documentElement);
+  const probe = document.body.appendChild(document.createElement('i'));
+  probe.style.cssText = `position:fixed;visibility:hidden;padding:${sides.map((s) => `env(safe-area-inset-${s},0px)`).join(' ')}`;
+  const p = getComputedStyle(probe);
+  const e = [p.paddingTop, p.paddingRight, p.paddingBottom, p.paddingLeft].map(parseFloat).join(',');
+  probe.remove();
+  const d = sides.map((s) => css.getPropertyValue(`--discord-safe-area-inset-${s}`).trim() || '-').join(',');
+  return '&ui=' + encodeURIComponent(`${innerWidth}x${innerHeight} screen ${screen.width}x${screen.height} d ${d} e ${e}`);
+}
+
 if (isMobile) document.documentElement.classList.add('is-mobile');

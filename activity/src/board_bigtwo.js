@@ -119,6 +119,7 @@ function submit(g) {
 }
 
 export const bigtwo = {
+  opened() { shown = null; },      // 換桌：動畫重新算
   sub: (g) => (!g.pending ? '' : swapping(g) ? '開局換牌' : g.pending.mine ? '輪到你出牌' : `輪到 ${g.players[g.pending.seats[0]].name}`),
 
   options(v) {

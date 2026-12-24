@@ -1,4 +1,6 @@
-"""日本麻將(riichi)：四人，規則照雀魂段位場(出處見 tools/BOARD_PROTOCOL.md)。牌理在 riichi_rules.py，電腦在 riichi_ai.py。
+"""日本麻將(riichi)：四人或三人，規則照雀魂段位場(出處見 tools/BOARD_PROTOCOL.md)。牌理在 riichi_rules.py，電腦在 riichi_ai.py。
+
+幾個人開局就打幾人的。三人：沒有二萬到八萬、不能吃、北可以拔出來當寶牌、自摸損(少一家付)。
 
 座位 0 是起家，kyoku = 現在的莊家座位。步驟：turn(摸完牌或鳴完牌，輪到他)→ call(別人能不能榮 / 碰 / 槓 / 吃)→ … → end(看這一局的結果)。
 """
@@ -10,17 +12,17 @@ from games import riichi_ai
 from games import riichi_rules as R
 from games.board_base import BoardError, BoardGame
 
-START, TARGET = 25000, 30000
-UMA = (15, 5, -5, -15)
+START, TARGET = {4: 25000, 3: 35000}, {4: 30000, 3: 40000}
+UMA = {4: (15, 5, -5, -15), 3: (15, 0, -15)}
 CLOCKS = {'normal': (8, 20), 'fast': (5, 10), 'slow': (60, 0)}      # 每次動作的秒數、每一局另外的長考秒數(用掉就沒了)
 T_END = 25
 WIND_NAME = '東南西北'
-PREFS = ('win', 'nocall', 'cut')             # 自動和牌、不鳴牌、摸切
+PREFS = ('win', 'nocall', 'cut', 'north')    # 自動和牌、不鳴牌、摸切、自動拔北(三人才有)
 
 
 class RiichiGame(BoardGame):
     KEY = 'riichi'
-    MIN = MAX = 4
+    MIN, MAX = 3, 4
     OPTIONS = {'length': ('east', 'south'), 'clock': tuple(CLOCKS), 'red': True}
     ANYTIME = RACE = frozenset({'pref'})
 
@@ -28,23 +30,46 @@ class RiichiGame(BoardGame):
     def seating(cls, players, options, prev, rng):
         return rng.sample(players, len(players))
 
+    @classmethod
+    def from_dict(cls, d):
+        g = super().from_dict(d)
+        for p in g.players:                               # 三人麻將以前的存檔
+            p.setdefault('north', [])
+            p['pref'].setdefault('north', False)
+        if g.pending and g.pending['kind'] == 'turn':
+            g.pending['opts'].setdefault('north', False)
+        for w in (g.s['result'] or {}).get('wins', []):
+            w.setdefault('north', [])
+        return g
+
+    @property
+    def n(self) -> int:
+        return len(self.players)
+
+    @property
+    def three(self) -> bool:
+        return self.n == 3
+
     # ── 開局 ──
     def setup(self):
         s = self.s
         for p in s['players']:
-            p.update(score=START, pref=dict.fromkeys(PREFS, False))
+            p.update(score=START[self.n], pref=dict.fromkeys(PREFS, False))
         s.update(round=0, kyoku=0, honba=0, sticks=0, result=None, final=None, calls=0, say=None, deals=0)
         self._deal()
 
     def _deal(self, tiles: Optional[list[int]] = None):
-        """發新的一局。tiles = 指定牌山(測試用)：前 52 張依座位配牌，再來是要摸的，最後 14 張是王牌(嶺上 4、寶牌 5、裡寶牌 5)。"""
+        """發新的一局。tiles = 指定牌山(測試用)：前 13 × 人數張依座位配牌，再來是要摸的，最後 14 張是王牌(嶺上 4、寶牌 5、裡寶牌 5)。"""
         s = self.s
-        tiles = list(tiles) if tiles else self.rng.sample(range(136), 136)
-        s.update(wall=tiles[52:-14], rinshan=tiles[-14:-10], dora=tiles[-10:-5], ura=tiles[-5:], spare=[],
+        if not tiles:
+            tiles = [t for t in range(136) if not (self.three and 1 <= t >> 2 <= 7)]
+            self.rng.shuffle(tiles)
+        tiles = list(tiles)
+        s.update(wall=tiles[13 * self.n:-14], rinshan=tiles[-14:-10], dora=tiles[-10:-5], ura=tiles[-5:], spare=[],
                  dora_n=1, late=0, last=None, declare=None, drawn=None, rin=False, ban=[], result=None, calls=0, deals=s['deals'] + 1)
         for i, p in enumerate(self.players):
             p.update(hand=sorted(tiles[i * 13:i * 13 + 13]), melds=[], river=[], riichi=0, ippatsu=False, virgin=True,
-                     temp=False, perm=False, waits=[], safe=[], pao=[], bank=CLOCKS[s['options']['clock']][1])
+                     temp=False, perm=False, waits=[], safe=[], pao=[], north=[], bank=CLOCKS[s['options']['clock']][1])
             p['waits'] = self._waits(p)
             p['pref'].update(nocall=False, cut=False)         # 忘了關會很慘，每局重設
         self.log(f'── {self.title()} ──')
@@ -56,13 +81,13 @@ class RiichiGame(BoardGame):
 
     # ── 共用 ──
     def _held(self, p: dict) -> list[int]:
-        return R.counts([*p['hand'], *(t for m in p['melds'] for t in m['tiles'])])
+        return R.counts([*p['hand'], *p['north'], *(t for m in p['melds'] for t in m['tiles'])])
 
     def _waits(self, p: dict) -> list[int]:
         return R.waits(R.counts(p['hand']), self._held(p)) if len(p['hand']) % 3 == 1 else []
 
     def wind(self, seat: int) -> int:
-        return (seat - self.s['kyoku']) % 4
+        return (seat - self.s['kyoku']) % self.n
 
     def _kans(self) -> list[int]:
         return [sum(m['type'] in R.KANS for m in p['melds']) for p in self.players]
@@ -82,13 +107,13 @@ class RiichiGame(BoardGame):
         n = s['dora_n']
         ctx = {'tsumo': tsumo, 'seat': self.wind(seat), 'round': s['round'], 'riichi': p['riichi'], 'ippatsu': p['ippatsu'],
                'rinshan': tsumo and s['rin'], 'chankan': chankan, 'last': not s['wall'], 'first': tsumo and p['virgin'],
-               'dora': s['dora'][:n], 'ura': s['ura'][:n], 'red': s['options']['red'], **over}
+               'dora': s['dora'][:n], 'ura': s['ura'][:n], 'red': s['options']['red'], 'three': self.three, 'north': len(p['north']), **over}
         return R.evaluate(p['hand'] if tsumo else [*p['hand'], win], p['melds'], win, ctx)
 
     def _step(self, kind: str, seats: list[int], **extra):
         """倒數 = 每次的秒數 + 這一局剩下的長考時間。倒數大家都看得到，鳴牌時一律取另外三家最多的，才不會洩漏是誰在想。"""
         base = CLOCKS[self.s['options']['clock']][0]
-        who = seats if kind == 'turn' else [i for i in range(4) if i != extra['frm']]
+        who = seats if kind == 'turn' else [i for i in range(self.n) if i != extra['frm']]
         self.set_pending(kind, seats, base + max(self.players[i]['bank'] for i in who), **extra)
 
     def _spend(self, seat: int):
@@ -106,7 +131,7 @@ class RiichiGame(BoardGame):
             return
         t = s['rinshan'].pop(0) if rinshan else s['wall'].pop(0)
         if rinshan:
-            s['spare'].append(s['wall'].pop())            # 王牌固定 14 張，從牌山尾巴補
+            (s['rinshan'] if self.three else s['spare']).append(s['wall'].pop())      # 王牌固定 14 張，從牌山尾巴補；三人會補不只四次，補進來的接著用
         p['hand'].append(t)
         s.update(drawn=t, rin=rinshan, ban=[], last=None if rinshan else s['last'])
         self._turn(seat)
@@ -114,10 +139,12 @@ class RiichiGame(BoardGame):
     def _turn(self, seat: int):
         s, p = self.s, self.players[seat]
         drawn, hand = s['drawn'], p['hand']
-        opts: dict[str, Any] = {'tsumo': False, 'discards': [t for t in hand if t >> 2 not in s['ban']], 'riichi': [], 'kans': [], 'nine': False}
+        opts: dict[str, Any] = {'tsumo': False, 'discards': [t for t in hand if t >> 2 not in s['ban']], 'riichi': [], 'kans': [], 'nine': False, 'north': False}
         if drawn is not None:
             opts['tsumo'] = R.complete(R.counts(hand)) and self._eval(seat, drawn, True) is not None
             opts['kans'] = self._kan_opts(seat)
+            norths = [drawn] if p['riichi'] else hand
+            opts['north'] = self.three and bool(s['wall']) and any(t >> 2 == R.NORTH for t in norths)
             if p['riichi']:
                 opts['discards'] = [drawn]
             else:
@@ -173,11 +200,25 @@ class RiichiGame(BoardGame):
         elif do == 'kan' and any(x['k'] == a.get('k') for x in opts['kans']):
             self._spend(seat)
             self._own_kan(seat, a['k'])
+        elif do == 'north' and opts['north']:
+            self._spend(seat)
+            self._pull(seat)
         elif do == 'nine' and opts['nine']:
             self._speak(seat, '九種九牌')
             self._abort('九種九牌', [seat])
         else:
             raise BoardError('現在不能這樣做')
+
+    def _pull(self, seat: int):
+        """拔北：放到旁邊當寶牌，從嶺上補一張。不是槓，不翻新寶牌；別人聽北可以榮和，但不算搶槓。"""
+        s, p = self.s, self.players[seat]
+        tile = s['drawn'] if s['drawn'] >> 2 == R.NORTH else next(t for t in p['hand'] if t >> 2 == R.NORTH)
+        p['hand'].remove(tile)
+        p['hand'].sort()
+        p['north'].append(tile)
+        self._speak(seat, '拔北')
+        s.update(drawn=None, last={'seat': seat, 'tile': tile})
+        self._offer('north', seat, tile)
 
     # ── 打牌 ──
     def _discard(self, seat: int, tile: int, riichi: bool):
@@ -201,6 +242,8 @@ class RiichiGame(BoardGame):
         s, ps, kans = self.s, self.players, self._kans()
         if sum(kans) == 4 and max(kans) < 4:
             return '四槓散了'
+        if self.three:
+            return ''                                     # 三人沒有四風連打；三家都立直照樣打下去
         if all(p['riichi'] for p in ps):
             return '四家立直'
         first = [p['river'][0]['t'] >> 2 for p in ps if len(p['river']) == 1]
@@ -210,19 +253,21 @@ class RiichiGame(BoardGame):
 
     # ── 別人要不要這張 ──
     def _offer(self, why: str, frm: int, tile: int):
-        """why = discard | kakan | ankan(只有國士能搶暗槓)。"""
+        """why = discard | kakan | ankan(只有國士能搶暗槓) | north(拔北)。"""
         s, k = self.s, tile >> 2
         rob, stop = why != 'discard', why != 'discard' or bool(self._abortive()) or not s['wall']
+        if rob:
+            self.players[frm]['waits'] = self._waits(self.players[frm])      # 拔北、槓完少了牌，聽牌提示要重算
         opts = []
-        for i in range(1, 4):
-            seat = (frm + i) % 4
+        for i in range(1, self.n):
+            seat = (frm + i) % self.n
             p, o = self.players[seat], {}
             if k in p['waits'] and not self.furiten(seat):
-                got = self._eval(seat, tile, False, chankan=rob)
+                got = self._eval(seat, tile, False, chankan=rob and why != 'north')
                 if got and (why != 'ankan' or any(t.startswith('國士') for t, _ in got['yaku'])):
                     o['ron'] = True
             if not stop and not p['riichi'] and not p['pref']['nocall']:
-                o.update(self._call_opts(p, tile, i == 1))
+                o.update(self._call_opts(p, tile, i == 1 and not self.three))
             if o:
                 opts.append([seat, o])
         if opts:
@@ -301,7 +346,7 @@ class RiichiGame(BoardGame):
                 self._speak(i, '榮')
             self._miss(pend['tile'], pend['frm'], rons)
             self._undo(pend['why'], pend['frm'], pend['tile'])
-            self._win(rons, pend['tile'], pend['frm'], pend['why'] != 'discard')
+            self._win(rons, pend['tile'], pend['frm'], pend['why'] in ('kakan', 'ankan'))
             return
         claim = got.get('pon') or got.get('kan')
         if not claim and any(o.get('pon') or o.get('kan') for o in wait):
@@ -321,6 +366,8 @@ class RiichiGame(BoardGame):
             m = next(m for m in p['melds'] if tile in m['tiles'])
             p['melds'].remove(m)
             p['hand'] = sorted([*p['hand'], *(t for t in m['tiles'] if t != tile)])
+        elif why == 'north':
+            p['north'].remove(tile)
         elif self.s['declare'] is not None:
             p['riichi'], self.s['declare'] = 0, None
 
@@ -349,11 +396,11 @@ class RiichiGame(BoardGame):
             s.update(sticks=s['sticks'] + 1, declare=None)
         name = self._abortive()
         if name:
-            self._abort(name, list(range(4)) if name == '四家立直' else [])
+            self._abort(name, list(range(self.n)) if name == '四家立直' else [])
         elif claim:
             self._call(claim[0], claim[1], frm, tile)
         else:
-            self._draw((frm + 1) % 4)
+            self._draw((frm + 1) % self.n)
 
     def _interrupt(self):
         """有人鳴牌或槓：一發、第一巡都沒了。"""
@@ -412,7 +459,8 @@ class RiichiGame(BoardGame):
     # ── 一局結束 ──
     def _pay(self, seat: int, got: dict, frm: Optional[int], honba: int) -> list[int]:
         """這個人和了，四家各加減多少(不含立直棒)。"""
-        s, d, dealer = self.s, [0] * 4, seat == self.s['kyoku']
+        s, d, dealer = self.s, [0] * self.n, seat == self.s['kyoku']
+        others = [i for i in range(self.n) if i != seat]
 
         def move(i: int, n: int):
             d[i] -= n
@@ -421,6 +469,8 @@ class RiichiGame(BoardGame):
         pao = [(who, 8000 * full[name]) for name, who in self.players[seat]['pao'] if name in full]
         rest = got['base'] - sum(b for _, b in pao)
         mult = 6 if dealer else 4
+        if frm is None and self.three:
+            mult = 4 if dealer else 3                     # 自摸損：北家那份沒有人付
         for who, b in pao:                                # 包牌：自摸全付，榮和跟放銃的人對分
             move(who, b * mult if frm is None or frm == who else b * mult // 2)
             if frm is not None and frm != who:
@@ -429,22 +479,20 @@ class RiichiGame(BoardGame):
             if rest:
                 move(frm, R.up100(rest * mult))
         elif rest:
-            for i in range(4):
-                if i != seat:
-                    move(i, R.up100(rest * (2 if dealer or i == s['kyoku'] else 1)))
+            for i in others:
+                move(i, R.up100(rest * (2 if dealer or i == s['kyoku'] else 1)))
         if pao:
-            move(pao[0][0], 300 * honba)
+            move(pao[0][0], (300 if frm is not None else 100 * len(others)) * honba)
         elif frm is not None:
             move(frm, 300 * honba)
         else:
-            for i in range(4):
-                if i != seat:
-                    move(i, 100 * honba)
+            for i in others:
+                move(i, 100 * honba)
         return d
 
     def _win(self, seats: list[int], tile: int, frm: Optional[int], chankan: bool = False):
         s = self.s
-        delta, wins = [0] * 4, []
+        delta, wins = [0] * self.n, []
         for n, seat in enumerate(seats):                  # 本場和立直棒只給離放銃的人最近的那位
             p = self.players[seat]
             got = self._eval(seat, tile, frm is None, chankan)
@@ -454,7 +502,7 @@ class RiichiGame(BoardGame):
                 d[seat] += 1000 * s['sticks']
             delta = [x + y for x, y in zip(delta, d)]
             hand = sorted(t for t in p['hand'] if frm is not None or t != tile)
-            wins.append({'seat': seat, 'hand': hand, 'melds': p['melds'], 'tile': tile, 'yaku': got['yaku'], 'han': got['han'], 'fu': got['fu'],
+            wins.append({'seat': seat, 'hand': hand, 'melds': p['melds'], 'north': p['north'], 'tile': tile, 'yaku': got['yaku'], 'han': got['han'], 'fu': got['fu'],
                          'limit': got['limit'], 'yakuman': got['yakuman'], 'gain': gain, 'riichi': bool(p['riichi']), 'pao': [w for _, w in p['pao']]})
             self.log(f'🀄 {self.name(seat)} {"自摸" if frm is None else "榮和 " + self.name(frm)}：{got["limit"] or str(got["han"]) + " 翻 " + str(got["fu"]) + " 符"}，{gain} 點')
         s['sticks'] = 0
@@ -462,18 +510,19 @@ class RiichiGame(BoardGame):
 
     def _abort(self, name: str, show: list[int]):
         self.log(f'流局：{name}')
-        self._result({'type': 'abort', 'name': name, 'tenpai': show}, [0] * 4, True, abort=True)
+        self._result({'type': 'abort', 'name': name, 'tenpai': show}, [0] * self.n, True, abort=True)
 
     def _exhausted(self):
-        """牌摸完了：沒聽牌的賠聽牌的，一共 3000。流局滿貫照自摸滿貫收。"""
-        s, delta = self.s, [0] * 4
+        """牌摸完了：沒聽牌的賠聽牌的，一共 3000(三人 2000)。流局滿貫照自摸滿貫收。"""
+        s, n = self.s, self.n
+        delta, pot = [0] * n, 1000 * (n - 1)
         ten = [i for i, p in enumerate(self.players) if p['waits']]
         lucky = [i for i, p in enumerate(self.players) if p['river'] and all(x['t'] >> 2 in R.YAOCHU and not x['called'] for x in p['river'])]
         for seat in lucky:
             d = self._pay(seat, {'base': 2000, 'yakuman': 0, 'yaku': []}, None, 0)
             delta = [x + y for x, y in zip(delta, d)]
-        if not lucky and 0 < len(ten) < 4:
-            delta = [3000 // len(ten) if i in ten else -3000 // (4 - len(ten)) for i in range(4)]
+        if not lucky and 0 < len(ten) < n:
+            delta = [pot // len(ten) if i in ten else -pot // (n - len(ten)) for i in range(n)]
         self.log('流局' + (f'滿貫：{"、".join(map(self.name, lucky))}' if lucky else f'：{"、".join(map(self.name, ten)) or "沒有人"}聽牌'))
         self._result({'type': 'draw', 'name': '流局滿貫' if lucky else '流局', 'tenpai': ten, 'nagashi': lucky}, delta, s['kyoku'] in ten)
 
@@ -488,7 +537,7 @@ class RiichiGame(BoardGame):
         s['result'] = {**res, 'title': self.title(), 'delta': delta, 'before': before, 'dora': s['dora'][:n], 'ura': s['ura'][:n] if ura else [],
                        'last': self._ends(stay, abort)}
         s['next'] = {'stay': stay, 'honba': 0 if won and not stay else s['honba'] + 1}
-        people = [i for i in range(4) if not self.is_bot(i)] or [0]
+        people = [i for i in range(self.n) if not self.is_bot(i)] or [0]
         self.set_pending('end', people, T_END, soft=True)
 
     def _ends(self, stay: bool, abort: bool) -> bool:
@@ -497,14 +546,14 @@ class RiichiGame(BoardGame):
         if min(scores) < 0:
             return True                                   # 被飛
         final = 0 if s['options']['length'] == 'east' else 1
-        top = max(scores)
-        if s['round'] < final or (s['round'] == final and s['kyoku'] < 3):
+        top, target, end = max(scores), TARGET[self.n], self.n - 1      # end = 每一圈最後一局的莊家
+        if s['round'] < final or (s['round'] == final and s['kyoku'] < end):
             return False
-        if s['round'] > final:                            # 延長戰：有人到 30000 就結束，最多打一圈
-            return (top >= TARGET and not abort) or (not stay and s['kyoku'] == 3)
-        if stay:                                          # 最後一局莊家連莊：莊家第一而且到 30000 就不用再打
-            return not abort and top >= TARGET and scores[3] == top and scores.index(top) == 3
-        return top >= TARGET
+        if s['round'] > final:                            # 延長戰：有人到 30000(三人 40000)就結束，最多打一圈
+            return (top >= target and not abort) or (not stay and s['kyoku'] == end)
+        if stay:                                          # 最後一局莊家連莊：莊家第一而且點數夠就不用再打
+            return not abort and top >= target and scores.index(top) == end
+        return top >= target
 
     def do_end(self, seat: int, a: dict):
         if a.get('do') != 'ready':
@@ -518,16 +567,16 @@ class RiichiGame(BoardGame):
             return
         s['honba'] = nxt['honba']
         if not nxt['stay']:
-            s['kyoku'] = (s['kyoku'] + 1) % 4
+            s['kyoku'] = (s['kyoku'] + 1) % self.n
             s['round'] += s['kyoku'] == 0
         self._deal()
 
     def _final(self):
         s, ps = self.s, self.players
-        order = sorted(range(4), key=lambda i: (-ps[i]['score'], i))       # 同分：離起家近的在前
+        order = sorted(range(self.n), key=lambda i: (-ps[i]['score'], i))       # 同分：離起家近的在前
         ps[order[0]]['score'] += 1000 * s['sticks']                        # 剩下的立直棒歸第一名
         s['sticks'] = 0
-        s['final'] = [{'seat': i, 'score': ps[i]['score'], 'points': round((ps[i]['score'] - START) / 1000 + UMA[n], 1)} for n, i in enumerate(order)]
+        s['final'] = [{'seat': i, 'score': ps[i]['score'], 'points': round((ps[i]['score'] - START[self.n]) / 1000 + UMA[self.n][n], 1)} for n, i in enumerate(order)]
         self.finish([order[0]], f'{self.name(order[0])} 拿下第一，{ps[order[0]]["score"]} 點')
 
     def points(self) -> dict[int, float]:
@@ -554,7 +603,9 @@ class RiichiGame(BoardGame):
             o, drawn = pend['opts'], self.s['drawn']
             if o['tsumo']:
                 return {'do': 'tsumo'} if p['pref']['win'] else None
-            if drawn is not None and ((p['riichi'] and not o['kans']) or (p['pref']['cut'] and drawn in o['discards'])):
+            if o['north'] and p['pref']['north'] and not o['nine']:
+                return {'do': 'north'}
+            if drawn is not None and ((p['riichi'] and not o['north'] and not o['kans']) or (p['pref']['cut'] and drawn in o['discards'])):
                 return {'do': 'discard', 'tile': drawn}
             return None
         if next(x for i, x in pend['opts'] if i == seat).get('ron'):
@@ -603,15 +654,18 @@ class RiichiGame(BoardGame):
         s = self.s
         tiles = [*self.players[seat]['hand'], *s['dora'][:s['dora_n']]]
         for p in self.players:
-            tiles += [t for m in p['melds'] for t in m['tiles']] + [x['t'] for x in p['river'] if not x['called']]
-        return R.counts(tiles)
+            tiles += p['north'] + [t for m in p['melds'] for t in m['tiles']] + [x['t'] for x in p['river'] if not x['called']]
+        c = R.counts(tiles)
+        if self.three:
+            c[1:8] = [4] * 7                              # 沒有這些牌，當成全部看過
+        return c
 
     def _wait_info(self, seat: int, waits: list[int], seen: list[int], hand: list[int]) -> list[dict]:
         """聽的每一張：還剩幾張、榮和有沒有役。"""
         p = self.players[seat]
         out = []
         for k in waits:
-            got = R.evaluate([*hand, 4 * k + 3], p['melds'], 4 * k + 3, {'tsumo': False, 'seat': self.wind(seat), 'round': self.s['round'], 'riichi': p['riichi']})
+            got = R.evaluate([*hand, 4 * k + 3], p['melds'], 4 * k + 3, {'tsumo': False, 'seat': self.wind(seat), 'round': self.s['round'], 'riichi': p['riichi'], 'three': self.three})
             out.append({'k': k, 'left': 4 - seen[k], 'ok': got is not None})
         return out
 
@@ -650,7 +704,7 @@ class RiichiGame(BoardGame):
             'title': self.title(), 'round': s['round'], 'kyoku': s['kyoku'], 'honba': s['honba'], 'sticks': s['sticks'],
             'left': len(s['wall']), 'dora': s['dora'][:s['dora_n']], 'last': s['last'], 'say': s['say'],
             'players': [{'uid': str(p['uid']), 'name': p['name'], 'seat': i, 'bot': self.is_bot(i), 'wind': WIND_NAME[self.wind(i)], 'score': p['score'],
-                         'n': len(p['hand']), 'hand': p['hand'] if i == me or i in open_ else None, 'melds': p['melds'], 'river': p['river'], 'riichi': bool(p['riichi']),
+                         'n': len(p['hand']), 'hand': p['hand'] if i == me or i in open_ else None, 'melds': p['melds'], 'north': p['north'], 'river': p['river'], 'riichi': bool(p['riichi']),
                          'active': kind == 'turn' and i in pend['seats']} for i, p in enumerate(self.players)],
             'drawn': s['drawn'] if kind == 'turn' and me in pend['seats'] else None,
             'hints': self._hints(me) if me is not None and kind not in (None, 'end') else None,

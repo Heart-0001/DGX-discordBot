@@ -78,6 +78,9 @@ html.pip .fr-panel { display: none !important; }
 .fr-cb-h small { color: #f0c070; }
 .fr-cb-h small span { display: none; }
 .fr-llist, .fr-golist { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
+.fr-panel .rm-box { --ink: #f6ebd6; --dim: #c4ae8c; --acc: #e8b460; } .fr-panel .rm-list { max-height: none; } .fr-panel .rm-look { color: inherit; font: inherit; cursor: pointer; }
+.fr-crowd { margin: 0; }
+#fr-home.is-turn { animation: fr-pulse 1s ease-in-out infinite; }
 .fr-lrow { display: flex; align-items: center; gap: calc(10 * var(--u)); padding: calc(8 * var(--u)) calc(10 * var(--u)); border-radius: calc(9 * var(--u)); background: rgba(255, 255, 255, .05); }
 .fr-seat-no { width: calc(26 * var(--u)); font-size: calc(12 * var(--u)); font-weight: 800; color: #e8b460; }
 .fr-lname { flex: 1; font-weight: 600; }
@@ -312,13 +315,15 @@ html.pip .fr-panel { display: none !important; }
 
 /* ═══ ② 直的畫面(手機)：放不下圓桌。最後打出的牌在最上面，對手排兩欄(單數的時候跟那張牌併一排)，下面是自己的資訊、按鈕、完整露出的手牌 ═══ */
 @media (max-aspect-ratio: 1/1) {
-  .fr-head { min-height: calc(48 * var(--u)); gap: calc(4 * var(--u)); padding: 0 calc(2 * var(--u)) 0 calc(12 * var(--u)); }
+  .fr-head { min-height: calc(48 * var(--u)); gap: calc(4 * var(--u)); padding: 0 calc(10 * var(--u)); } .fr-title { flex: 1; }
   .fr-title { flex-direction: column; align-items: flex-start; gap: calc(1 * var(--u)); }
   .fr-panel:has(.fr-table) .fr-title b { display: none; }
   .fr-panel:has(.fr-table) .fr-sub { font-size: calc(13 * var(--u)); line-height: 1.3; white-space: nowrap; } .fr-sub i { display: none; } .fr-sub span { display: block; }
   .fr-say, .fr-head .turn-bell { display: none; }
   .fr-head-r { gap: calc(2 * var(--u)); }
   .fr-head .fr-btn { padding: 0 calc(8 * var(--u)); border-color: transparent; background: none; }
+  .fr-head #fr-back { min-width: calc(40 * var(--u)); font-size: calc(30 * var(--u)); line-height: .8; } .fr-head #fr-back span { display: none; }
+  .fr-head #fr-home { padding: 0 calc(10 * var(--u)); border-color: #ffe29a; background: linear-gradient(180deg, #e9be5b, #c59128); white-space: nowrap; }
   .fr-head #fr-rules-btn { font-size: calc(19 * var(--u)); } .fr-head #fr-rules-btn span { display: none; }
   .fr-auto { padding: 0 calc(4 * var(--u)); }
   .fr-conn { position: absolute; top: calc(100% + calc(6 * var(--u))); left: 50%; z-index: 30; transform: translateX(-50%); }
@@ -384,7 +389,7 @@ html.pip .fr-panel { display: none !important; }
 @media not all and (max-aspect-ratio: 1/1) {
   .fr-panel { --u: max(.55PX, min(var(--vw) / 1280, var(--vh) / 720)); }
 
-  .fr-head { height: calc(52 * var(--u)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: calc(18 * var(--u)); padding: 0 calc(12 * var(--u)) 0 calc(18 * var(--u)); }
+  .fr-head { height: calc(52 * var(--u)); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: calc(18 * var(--u)); padding: 0 calc(12 * var(--u)); }
   .fr-title { align-items: baseline; gap: calc(12 * var(--u)); }
   .fr-title b { font-size: calc(21 * var(--u)); }
   .fr-sub { font-size: calc(14.5 * var(--u)); white-space: nowrap; } .fr-sub i { font-style: normal; }
@@ -395,6 +400,7 @@ html.pip .fr-panel { display: none !important; }
   .fr-timer { min-width: calc(88 * var(--u)); padding: calc(4 * var(--u)) calc(12 * var(--u)); font-size: calc(20 * var(--u)); text-align: center; }
   .fr-auto { gap: calc(7 * var(--u)); padding: 0 calc(4 * var(--u)); font-size: calc(15 * var(--u)); } .fr-auto input { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
   .fr-btn.fr-sm { min-height: calc(40 * var(--u)); padding: calc(4 * var(--u)) calc(14 * var(--u)); font-size: calc(15 * var(--u)); }
+  .rm-box .fr-btn { min-height: calc(54 * var(--u)); font-size: calc(19 * var(--u)); } .rm-box { font-size: calc(16.5 * var(--u)); }
   .fr-btn.turn-bell { min-width: calc(44 * var(--u)); padding: calc(4 * var(--u)); font-size: calc(18 * var(--u)); } .turn-bell i { font-style: normal; }
   .fr-hbtn { font-size: calc(18 * var(--u)); } .fr-hbtn::before { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
   .fr-conn { position: absolute; top: calc(100% + calc(6 * var(--u))); left: 50%; z-index: 30; transform: translateX(-50%); padding: calc(4 * var(--u)) calc(14 * var(--u)); font-size: calc(15 * var(--u)); }

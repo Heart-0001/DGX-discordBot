@@ -13,6 +13,7 @@ FrontierCog = frontier_mod.FrontierCog
 GID = 9001
 CID = 5001
 OTHER_CID = 5002
+KEY = ('frontier', CID, 1)
 
 
 class FakeWS:
@@ -97,7 +98,7 @@ def test_lobby_create_join_leave_and_host_transfer(env):
 
     _call(cog, _sess(2, '阿二'), 'join')
     _call(cog, _sess(3, '阿三'), 'join')
-    assert len(cog.rooms[CID]['members']) == 3
+    assert len(cog.rooms[KEY]['members']) == 3
 
     # 3 人不能開局
     bad = _call(cog, _sess(1, '阿一'), 'start')
@@ -105,12 +106,12 @@ def test_lobby_create_join_leave_and_host_transfer(env):
 
     # 房主離開 → 移交給阿二
     _call(cog, _sess(1, '阿一'), 'leave')
-    assert cog.rooms[CID]['host'] == 2
+    assert cog.rooms[KEY]['host'] == 2
 
     # 全員離開 → 解散
     _call(cog, _sess(2, '阿二'), 'leave')
     _call(cog, _sess(3, '阿三'), 'leave')
-    assert CID not in cog.rooms
+    assert KEY not in cog.rooms
 
 
 def test_voice_permission_and_outsider_restrictions(env):
@@ -133,7 +134,7 @@ def test_voice_permission_and_outsider_restrictions(env):
     assert unauth['ok'] and unauth['data']['exists'] is False and unauth['data']['logged_in'] is False
 
     act.pushed.clear()
-    asyncio.run(cog._push(CID))
+    asyncio.run(cog._push(KEY))
     assert {u for _, u, _ in act.pushed} == {1}
 
     # 已入座玩家暫離語音仍可操作 / 重連，不被踢掉
@@ -166,11 +167,11 @@ def test_start_push_isolation_and_reconnect(env):
         assert len(last['game']['pending']['choices']) == 2
 
     # 選角有人先選好 → 不應重設其他人的 deadline
-    dl_before = cog.rooms[CID]['deadline']
+    dl_before = cog.rooms[KEY]['deadline']
     view0 = _call(cog, _sess(10, '玩家0'), 'state')['data']
     ch0 = view0['game']['pending']['choices'][0]['key']
     assert _call(cog, _sess(10, '玩家0'), 'act', action={'action': 'choose_char', 'char': ch0})['ok']
-    assert cog.rooms[CID]['deadline'] == dl_before
+    assert cog.rooms[KEY]['deadline'] == dl_before
 
     # 其餘玩家選角進入牌局
     for uid, name in players[1:]:
@@ -209,7 +210,7 @@ def test_play_action_resets_deadline(env):
         ch = _call(cog, _sess(uid, name), 'state')['data']['game']['pending']['choices'][0]['key']
         _call(cog, _sess(uid, name), 'act', action={'action': 'choose_char', 'char': ch})
 
-    room = cog.rooms[CID]
+    room = cog.rooms[KEY]
     game = room['game']
     while game.pending['kind'] != 'play':      # 有的角色抽牌時要先選(鐵路工、驛站長)，用逾時的預設動作跳過
         game.timeout()
@@ -236,7 +237,7 @@ def test_gameover_rematch_and_lobby_membership_check(env):
         ch = _call(cog, _sess(uid, name), 'state')['data']['game']['pending']['choices'][0]['key']
         _call(cog, _sess(uid, name), 'act', action={'action': 'choose_char', 'char': ch})
 
-    game = cog.rooms[CID]['game']
+    game = cog.rooms[KEY]['game']
     for p in game.players:
         if p['role'] != 'sheriff':
             p['alive'] = False
@@ -266,7 +267,7 @@ def test_timeout_worker_recovers_on_exception(env, monkeypatch):
         _put_in_voice(bot, uid)
         _call(cog, _sess(uid, name), 'join')
     _call(cog, _sess(40, 'P0'), 'start')
-    room = cog.rooms[CID]
+    room = cog.rooms[KEY]
     game = room['game']
     seq = game.step_seq
 
@@ -280,7 +281,7 @@ def test_timeout_worker_recovers_on_exception(env, monkeypatch):
     monkeypatch.setattr(game, '_advance', broken_advance)
 
     act.pushed.clear()
-    asyncio.run(cog._timeout_worker(CID, seq, 0.01))
+    asyncio.run(cog._timeout_worker(KEY, seq, 0.01))
     assert room['game'] is None and room['deadline'] is None
     assert any(msg.get('type') == 'toast' and not msg.get('ok') for _, _, msg in act.pushed)
     assert any(msg.get('type') == 'frontier-push' and msg['data']['status'] == 'lobby' for _, _, msg in act.pushed)
@@ -321,7 +322,7 @@ def test_set_options_three_and_eight_player_and_rematch_keeps_options(env):
     assert st['game']['options'] == {'exp_frontier': True, 'exp_events': True}
 
     # 結算後再來一局沿用模組設定
-    game = cog.rooms[CID]['game']
+    game = cog.rooms[KEY]['game']
     game._kill_player(game.players[1], game.players[0]['uid'])
     game._kill_player(game.players[2], game.players[0]['uid'])
     cog._save()
@@ -339,7 +340,7 @@ def test_stats_recorded_once_per_game(env):
         p['char'] = {1001: keys[0], 1002: keys[1]}.get(p['uid'])
     game.phase = 'gameover'
     game.winner_uids = [1001]
-    cog.rooms[CID] = {'cid': CID, 'gid': GID, 'host': 1001,
+    cog.rooms[KEY] = {'cid': CID, 'gid': GID, 'host': 1001,
                       'members': [{'uid': u, 'name': n, **({'bot': True} if u < 1000 else {})} for u, n in players],
                       'options': {'exp_frontier': False, 'exp_events': False}, 'game': game, 'deadline': None}
     cog._save()
@@ -347,7 +348,7 @@ def test_stats_recorded_once_per_game(env):
     assert cog.stats['1001']['games'] == 1 and cog.stats['1001']['wins'] == 1
     assert cog.stats['1002']['games'] == 1 and cog.stats['1002']['wins'] == 0
     assert '5' not in cog.stats
-    v = cog._room_view(CID, 1001)
+    v = cog._room_view(KEY, 1001)
     a = next(m for m in v['members'] if m['uid'] == '1001')
     assert a['stats']['rate'] == 100
     assert a['stats']['top_char']['name'] == frontier_mod.CHARS_BY_KEY[keys[0]].full_name

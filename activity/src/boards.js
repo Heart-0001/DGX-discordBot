@@ -12,6 +12,7 @@ import { chess, xiangqi } from './board_duel.js';
 import { CARD_SPRITE } from './cards.js';
 import { lockPortrait } from './phone.js';
 import { isBad, picBack, picFailed } from './pic.js';
+import { briefText, homeButton, hostOf, listHtml, tracker } from './rooms.js';
 import { bellHtml, turn } from './turn_alert.js';
 
 export const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -22,7 +23,7 @@ const GAMES = {
   dusk: { ...dusk, name: '暮影王庭', icon: '🌆', players: '5–10 人', time: '20–40 分', tag: '抓內鬼、組隊投票', art: 'dk', hero: '圓桌上有人在說謊，靠討論和投票找出來' },
   bigtwo: { ...bigtwo, name: '大老二', icon: '🃏', players: '2–4 人', time: '一局 5 分', tag: '先把手牌出完', art: 'bt', hero: '三最小、二最大，先把 13 張出完的人贏' },
   uno: { ...uno, name: 'UNO', icon: '🎴', players: '2–10 人', time: '一局 5–10 分', tag: '對顏色、對數字', art: 'un', nobg: true, hero: '跟著顏色或數字出牌，剩一張記得喊 UNO' },
-  riichi: { ...riichi, name: '日本麻將', icon: '🀄', players: '4 人', time: '15–30 分', tag: '立直、寶牌、一發', art: 'mj', hero: '四個人搶著湊出一副好牌，少人可以補電腦' },
+  riichi: { ...riichi, name: '日本麻將', icon: '🀄', players: '3–4 人', time: '15–30 分', tag: '三人、四人都能開', art: 'mj', hero: '搶著湊出一副好牌。三個人開三麻，四個人開四麻' },
   xiangqi: { ...xiangqi, name: '象棋', icon: '帥', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的將帥', art: 'xq', hero: '兩個人下，其他人開著就能觀戰' },
   chess: { ...chess, name: '西洋棋', icon: '♞', players: '2 人對弈', time: '其他人可以觀戰', tag: '將死對方的國王', art: 'ch', hero: '兩個人下，其他人開著就能觀戰' },
 };
@@ -39,8 +40,9 @@ export function art(name, fallback, cls = '') {
 
 let hub, panel, fab;
 let cur = null;                 // 目前打開的遊戲 key
-const views = {};               // key → 最後一份 RoomView
-const seenEvent = {};           // key → 已播過的大字提示 seq
+const views = {};               // key → 畫面上的 RoomView(= T[key].view)
+const T = Object.fromEntries(Object.keys(GAMES).map((k) => [k, tracker()]));      // key → 在看哪一桌、坐哪一桌(rooms.js)
+const seenEvent = {};           // key → { room, seq }：已播過的大字提示
 const lastSig = {};             // key → 上次畫面的內容(回覆和推播常常一樣，不用畫兩次)
 let busy = false;
 let hubRooms = {};
@@ -53,16 +55,17 @@ let uiSeq = null;
 
 const $ = (sel) => panel.querySelector(sel);
 
+const MOVES = new Set(['new', 'join', 'leave', 'disband']);        // 做完會換到另一桌
 const QUICK = new Set(['options', 'add_bot', 'remove_bot']);      // 大廳的這幾個可以連點，後端照順序做
 export async function send(op, args = {}, game = cur, rush = false) {
   if (busy && !rush && !QUICK.has(op)) return;
   busy = true;
   panel.classList.add('bd-busy');
   try {
-    apply(game, await sendBoard(game, op, args));
+    apply(game, await sendBoard(game, op, { room: T[game].at, ...args }), MOVES.has(op));
   } catch (e) {
     showErr(e.message || '操作失敗');
-    if (op === 'act') sendBoard(game, 'state').then((v) => apply(game, v)).catch(() => {});
+    if (op === 'act') sendBoard(game, 'state', { room: T[game].at }).then((v) => apply(game, v)).catch(() => {});
   } finally {
     busy = false;
     panel.classList.remove('bd-busy');
@@ -79,24 +82,25 @@ function showErr(text) {
   errTimer = setTimeout(() => { el.hidden = true; }, 3500);
 }
 
-function apply(key, v) {
+function apply(key, v, mine = false) {
   if (!v || !GAMES[key]) return;
-  views[key] = v;
+  T[key].take(v, mine);
+  const seat = T[key].seat;
+  v = views[key] = T[key].view;
   if (v.now) clock.skew = v.now - Date.now() / 1000;
   const sig = JSON.stringify({ ...v, now: 0 });
   if (sig === lastSig[key] && cur === key && !panel.querySelector('.bd-loading')) return;
   lastSig[key] = sig;
   const g = v.game;
   const ev = g?.event;
-  if (!g) seenEvent[key] = 0;
-  else if (ev && ev.seq !== seenEvent[key]) {
-    if (seenEvent[key] !== undefined && ev.seq > seenEvent[key] && cur === key) banner(ev);
-    seenEvent[key] = ev.seq;
-  } else if (!ev) seenEvent[key] = 0;
+  const saw = seenEvent[key]?.room === v.room ? seenEvent[key].seq : undefined;      // 換桌：那桌之前發生的事不補播
+  if (saw === undefined) GAMES[key].opened?.();
+  if (ev && saw !== undefined && ev.seq > saw && cur === key) banner(ev);
+  seenEvent[key] = { room: v.room, seq: ev?.seq ?? 0 };
   badge();
-  turn(key, { mine: isMine(v), left: v.deadline ? secsTo(v.deadline) : undefined, shown: cur === key });
+  turn(key, { mine: !!seat && isMine(seat), left: seat?.deadline ? secsTo(seat.deadline) : undefined, shown: cur === key && seat?.room === v.room });
   if (cur === key) {
-    const seq = `${key}:${v.status}:${g?.step_seq}`;
+    const seq = `${key}:${v.room}:${v.status}:${g?.step_seq}`;
     if (seq !== uiSeq) {
       uiSeq = seq;
       seqAt = performance.now();
@@ -122,7 +126,7 @@ function banner(ev) {
 const isMine = (v) => v.status === 'playing' && !!v.game?.pending?.mine && !v.away;
 const secsTo = (deadline) => deadline - Date.now() / 1000 - clock.skew;
 function badge() {
-  fab?.classList.toggle('bd-ping', !cur && Object.values(views).some(isMine));
+  fab?.classList.toggle('bd-ping', !cur && Object.values(T).some((t) => t.seat && isMine(t.seat)));
 }
 
 // ── 畫面 ──
@@ -135,6 +139,12 @@ export function render() {
   const name = $('.bd-name');
   if (name.dataset.of !== cur) { name.dataset.of = cur; name.innerHTML = `${art(`${G.art}_logo`, G.icon)}<span>${G.name}</span>`; }
   $('.bd-disband').hidden = !v?.can_disband;
+  const back = v?.room ? '房間列表' : '桌遊選單';
+  const hubBtn = $('.bd-head [data-ui="hub"]');
+  hubBtn.title = `回${back}`;
+  hubBtn.setAttribute('aria-label', `回${back}`);
+  hubBtn.querySelector('span').textContent = v?.room ? '\u00a0房間' : '\u00a0桌遊';
+  homeButton($('.bd-home'), T[cur], !!T[cur].seat && isMine(T[cur].seat));
   const body = $('.bd-body');
   const keep = [...panel.querySelectorAll('[data-scroll]')].map((e) => [e.dataset.scroll, e.scrollTop, e.scrollLeft]);
   const top = body.scrollTop;
@@ -178,10 +188,9 @@ function memberHtml(m, v, i) {
 }
 
 function lobbyHtml(v, G) {
-  let btns;
+  let btns = '';
   if (!v.logged_in) btns = '<p class="bd-note">要先授權登入才能玩。重開 Activity，在跳出的視窗按「授權」。</p>';
-  else if (v.status === 'none') btns = '<button class="bd-btn bd-pri" data-op="join">開一桌</button>';
-  else {
+  else if (v.room) {
     const full = v.members.length >= v.max;
     const bot = v.members.some((m) => m.bot);
     btns = (v.is_host ? `<button class="bd-btn bd-pri" data-op="start"${v.why ? ' disabled' : ''}>開始遊戲</button>
@@ -189,16 +198,17 @@ function lobbyHtml(v, G) {
         ${bot ? '<button class="bd-btn" data-op="remove_bot">減電腦</button>' : ''}` : '')
       + (v.joined ? '<button class="bd-btn" data-op="leave">離開</button>' : full && !bot ? '' : `<button class="bd-btn bd-pri" data-op="join">${full ? '加入，電腦讓位' : '加入'}</button>`);
   }
-  const list = v.members.length ? `<ol class="bd-members">${v.members.map((m, i) => memberHtml(m, v, i)).join('')}</ol>` : '<p class="bd-note">還沒有人開桌。</p>';
+  const list = `<ol class="bd-members">${v.members.map((m, i) => memberHtml(m, v, i)).join('')}</ol>`;
   const hint = v.status !== 'lobby' ? '' : v.joined ? (v.why || (v.is_host ? '' : '等房主開始遊戲')) : v.members.length >= v.max ? '座位滿了，留在這裡就能觀戰。' : '';
   const reset = v.is_host && v.members.some((m) => m.total) ? '<button class="bd-btn bd-quiet" data-op="reset">分數歸零</button>' : '';
   const crowd = v.watchers?.length ? `<p class="bd-note">👀 ${v.watchers.map(esc).join('、')} 在看</p>` : '';
   return `<div class="bd-lobby" data-n="${v.members.length}">
     <div class="bd-hero">${art(`${G.art}_logo`, G.icon, 'bd-logo')}<h2>${G.name}</h2><p>${G.hero}</p>
       <p class="bd-facts">${G.players}，${G.time}</p><button class="bd-btn bd-quiet" data-ui="rules">📖 看規則</button></div>
-    <div class="bd-card"><h3>牌桌（${v.members.length}/${v.max}）${reset}</h3>${list}
-      ${v.status === 'lobby' && G.options ? G.options(v) : ''}
-      ${hint ? `<p class="bd-note">${esc(hint)}</p>` : ''}${crowd}<div class="bd-row">${btns}</div></div>
+    ${!v.room ? `<div class="bd-card"><h3>房間</h3>${v.logged_in ? listHtml(v, 'bd-btn', 'bd-pri') : btns}</div>`
+      : `<div class="bd-card"><h3><span class="bd-room"><span>${esc(hostOf(v))}</span> 的房間</span><small>${v.members.length}/${v.max}</small>${reset}</h3>${list}
+      ${G.options ? G.options(v) : ''}
+      ${hint ? `<p class="bd-note">${esc(hint)}</p>` : ''}${crowd}<div class="bd-row">${btns}</div></div>`}
   </div>`;
 }
 
@@ -232,7 +242,7 @@ function tick() {
 // ── 選單 ──
 function hubHtml() {
   const box = (key, G, room, logo) => {
-    const st = !room || room.status === 'none' ? '' : room.status === 'playing' ? `進行中，${room.n} 人` : `等人中，${room.n} 人`;
+    const st = briefText(room);
     return `<article class="hub-game" data-game="${key}"><button class="hub-open" data-open="${key}">${art(logo, G.icon, 'hub-logo')}
       <span class="hub-t"><b>${G.name}</b><span>${G.tag}</span><small>${G.players}，${G.time}</small></span>${st ? `<em>${st}</em>` : ''}</button>
       <button class="hub-rules" data-hrules="${key}">📖 規則</button></article>`;
@@ -255,6 +265,7 @@ function openGame(key) {
   closeHub();
   if (key === 'frontier') return;
   cur = key;
+  T[key].at = 'auto';                 // 有坐下就直接回自己那桌
   uiSeq = null;
   for (const k of Object.keys(ui)) delete ui[k];
   panel.hidden = false;
@@ -264,13 +275,18 @@ function openGame(key) {
   refresh(key);
 }
 function closePanel() {
-  if (cur) sendBoard(cur, 'watch', { on: false }).catch(() => {});
+  if (cur) { sendBoard(cur, 'watch', { on: false }).catch(() => {}); T[cur].at = 'auto'; }
   panel.hidden = true;
   cur = null;
   lockPortrait('boards', false);
   badge();
 }
-const refresh = (key) => sendBoard(key, key === cur ? 'watch' : 'state').then((v) => apply(key, v)).catch((e) => { if (cur === key && !e.offline) showErr(e.message); });   // 還沒連上：連上後 ready 會再抓
+/** 換到第 no 桌(0 = 房間列表) */
+function go(no) {
+  T[cur].at = no;
+  refresh(cur);
+}
+const refresh = (key) => sendBoard(key, key === cur ? 'watch' : 'state', { room: T[key].at }).then((v) => apply(key, v)).catch((e) => { if (cur === key && !e.offline) showErr(e.message); });   // 還沒連上：連上後 ready 會再抓
 
 function release() {
   const late = hold?.late;
@@ -285,11 +301,14 @@ function onClick(ev) {
   if (ev.detail && !t.dataset.ui && !('any' in t.dataset) && (press?.[0] !== uiSeq || press[1] - seqAt < 150)) return;
   $('.bd-banner').hidden = true;      // 開始操作就別擋著
   if (t.dataset.op) { send(t.dataset.op); return; }
+  if (t.dataset.room) { go(Number(t.dataset.room)); return; }
+  if (t.dataset.roomJoin) { send('join', { room: Number(t.dataset.roomJoin) }); return; }
+  if ('roomNew' in t.dataset) { send('new'); return; }
   const u = t.dataset.ui;
   if (u === 'rules') { openRules(cur); return; }
   if (u === 'peek') { ui.peek = !ui.peek; render(); return; }
   if (u === 'close') { closePanel(); return; }
-  if (u === 'hub') { openHub(); closePanel(); return; }
+  if (u === 'hub') { if (views[cur]?.room) go(0); else { openHub(); closePanel(); } return; }
   if (u === 'disband') {
     if (t.dataset.arm) { delete t.dataset.arm; t.textContent = '解散'; send('disband'); return; }
     t.dataset.arm = '1';
@@ -312,7 +331,7 @@ export function initBoards(openKey = '') {
   panel.hidden = true;
   panel.innerHTML = `<div class="bd-bg" aria-hidden="true"></div>
     <header class="bd-head"><button class="bd-btn bd-quiet" data-ui="hub" title="回桌遊選單" aria-label="回桌遊選單">‹<span>&nbsp;桌遊</span></button><b class="bd-name"></b><span class="bd-sub"></span>
-      <span class="bd-timer" hidden></span><button class="bd-btn bd-quiet bd-disband" data-ui="disband" hidden>解散</button>${bellHtml('bd-btn bd-quiet')}
+      <span class="bd-timer" hidden></span><button class="bd-btn bd-pri bd-home" hidden></button><button class="bd-btn bd-quiet bd-disband" data-ui="disband" hidden>解散</button>${bellHtml('bd-btn bd-quiet')}
       <button class="bd-btn bd-quiet" data-ui="rules" aria-label="規則">📖<span>&nbsp;規則</span></button><button class="bd-btn bd-quiet" data-ui="close" aria-label="關閉">✕</button></header>
     <div class="bd-err" role="alert" hidden></div><div class="bd-body"></div>
     <div class="bd-modal-wrap" hidden></div><button class="bd-btn bd-pri bd-back" data-ui="peek" hidden>回到選擇</button>

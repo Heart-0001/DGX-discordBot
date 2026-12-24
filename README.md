@@ -89,10 +89,11 @@
 | 暮影王庭 | 5–10 | 抓內鬼、投票組隊出任務 |
 | 大老二 | 2–4 | 照神來也的規則：同花順、鐵支壓全部，剩 1 張要頂大，計分有加倍；可開「開局換牌」 |
 | UNO | 2–10 | 照官方規則：喊 UNO、抓人、質疑 +4；可加開疊牌、7 換 0 轉、搶出 |
-| 日本麻將 | 4 | 立直麻將：寶牌、紅五、一發、振聽都有，可選東風或半莊；會提示聽什麼牌，人不夠補電腦 |
+| 日本麻將 | 3–4 | 立直麻將，三人和四人規則都有：寶牌、紅五、一發、振聽都有，可選東風或半莊；會提示聽什麼牌，人不夠補電腦 |
 | 象棋、西洋棋 | 2 | 計時、悔棋、棋譜回放；電腦有三種程度 |
 
 - 大老二、UNO、日本麻將的分數一局一局累計，房主可以歸零
+- 每個人都能開房間，同一款可以同時好幾桌；從房間列表加入或觀戰，一個人在同一款只坐一桌
 - 打到一半離開或超時太久由電腦代打，回來就接手；還沒開始就關掉 Activity 的人會自動離開房間
 - 輪到你會有提示音（Android 手機加震動）；正在操作畫面時不響，按 🔔 可以關掉
 
@@ -328,7 +329,7 @@ discordbot/
 │   └── boards.py           # 其他桌遊共用：房間、倒數、電腦玩家、觀戰、累計分數、戰績
 ├── activity/               # Discord Activity 前端（同步歌詞 + LoL + Valorant 畫面 + 活動面板）
 │   ├── src/                # 原始碼（main.js 歌詞與模式切換 / lol.js / valo.js / live.js 連線 / fun.js 活動面板 / style.css / index.html）
-│   │                       #   桌遊：boards.js 外殼 + board_*.js 各款 + boards.css、frontier.js + frontier.css 荒野槍聲、turn_alert.js 輪到你的提示音；手機版：phone.js、phone.css
+│   │                       #   桌遊：boards.js 外殼 + board_*.js 各款 + boards.css、frontier.js + frontier.css 荒野槍聲、turn_alert.js 輪到你的提示音、rooms.js 房間列表；手機版：phone.js、phone.css
 │   │                       #   fun_mock.js：假後端，網址加 ?mock=1 可在一般瀏覽器測活動面板（&mono=empty = 大富翁還沒開季）
 │   └── dist/               # build 結果，bot 直接提供
 ├── scripts/
@@ -343,6 +344,7 @@ discordbot/
 │   ├── uno.py              # UNO
 │   ├── riichi.py           # 日本麻將（riichi_rules.py 役和點數、riichi_ai.py 電腦玩家）
 │   ├── presence.py         # 桌遊共用：誰離開了、座位怎麼處理
+│   ├── rooms.py            # 桌遊共用：同一款同時好幾桌、房間列表、推播給誰
 │   ├── duel.py             # 象棋 / 西洋棋（xiangqi_rules.py、chess_rules.py、duel_ai.py）
 │   ├── fun_score.py        # 對局表現分 0–8 → 1–4 張券
 │   ├── fun_shop.py         # 商店品項

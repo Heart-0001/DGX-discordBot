@@ -78,6 +78,9 @@ html.pip .fr-panel { display: none !important; }
 .fr-cb-h small { color: #f0c070; }
 .fr-cb-h small span { display: none; }
 .fr-llist, .fr-golist { display: flex; flex-direction: column; gap: 6px; }
+.fr-panel .rm-box { --ink: #f6ebd6; --dim: #c4ae8c; --acc: #e8b460; } .fr-panel .rm-list { max-height: none; } .fr-panel .rm-look { color: inherit; font: inherit; cursor: pointer; }
+.fr-crowd { margin: 0; }
+#fr-home.is-turn { animation: fr-pulse 1s ease-in-out infinite; }
 .fr-lrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, .05); }
 .fr-seat-no { width: 26px; font-size: 12px; font-weight: 800; color: #e8b460; }
 .fr-lname { flex: 1; font-weight: 600; }
@@ -312,13 +315,15 @@ html.pip .fr-panel { display: none !important; }
 
 /* ═══ ② 直的畫面(手機)：放不下圓桌。最後打出的牌在最上面，對手排兩欄(單數的時候跟那張牌併一排)，下面是自己的資訊、按鈕、完整露出的手牌 ═══ */
 @media (max-aspect-ratio: 1/1) {
-  .fr-head { min-height: 48px; gap: 4px; padding: 0 2px 0 12px; }
+  .fr-head { min-height: 48px; gap: 4px; padding: 0 10px; } .fr-title { flex: 1; }
   .fr-title { flex-direction: column; align-items: flex-start; gap: 1px; }
   .fr-panel:has(.fr-table) .fr-title b { display: none; }
   .fr-panel:has(.fr-table) .fr-sub { font-size: 13px; line-height: 1.3; white-space: nowrap; } .fr-sub i { display: none; } .fr-sub span { display: block; }
   .fr-say, .fr-head .turn-bell { display: none; }
   .fr-head-r { gap: 2px; }
   .fr-head .fr-btn { padding: 0 8px; border-color: transparent; background: none; }
+  .fr-head #fr-back { min-width: 40px; font-size: 30px; line-height: .8; } .fr-head #fr-back span { display: none; }
+  .fr-head #fr-home { padding: 0 10px; border-color: #ffe29a; background: linear-gradient(180deg, #e9be5b, #c59128); white-space: nowrap; }
   .fr-head #fr-rules-btn { font-size: 19px; } .fr-head #fr-rules-btn span { display: none; }
   .fr-auto { padding: 0 4px; }
   .fr-conn { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 30; transform: translateX(-50%); }
@@ -384,7 +389,7 @@ html.pip .fr-panel { display: none !important; }
 @media not all and (max-aspect-ratio: 1/1) {
   .fr-panel { --u: max(.55PX, min(var(--vw) / 1280, var(--vh) / 720)); }
 
-  .fr-head { height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 18px; padding: 0 12px 0 18px; }
+  .fr-head { height: 52px; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 18px; padding: 0 12px; }
   .fr-title { align-items: baseline; gap: 12px; }
   .fr-title b { font-size: 21px; }
   .fr-sub { font-size: 14.5px; white-space: nowrap; } .fr-sub i { font-style: normal; }
@@ -395,6 +400,7 @@ html.pip .fr-panel { display: none !important; }
   .fr-timer { min-width: 88px; padding: 4px 12px; font-size: 20px; text-align: center; }
   .fr-auto { gap: 7px; padding: 0 4px; font-size: 15px; } .fr-auto input { width: 22px; height: 22px; }
   .fr-btn.fr-sm { min-height: 40px; padding: 4px 14px; font-size: 15px; }
+  .rm-box .fr-btn { min-height: 54px; font-size: 19px; } .rm-box { font-size: 16.5px; }
   .fr-btn.turn-bell { min-width: 44px; padding: 4px; font-size: 18px; } .turn-bell i { font-style: normal; }
   .fr-hbtn { font-size: 18px; } .fr-hbtn::before { width: 38px; height: 38px; }
   .fr-conn { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 30; transform: translateX(-50%); padding: 4px 14px; font-size: 15px; }

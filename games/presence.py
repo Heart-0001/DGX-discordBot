@@ -124,6 +124,8 @@ class Presence:
         room['members'] = [m for m in room['members'] if m['uid'] not in uids]
         for u in uids:
             room.get('seen', {}).pop(u, None)
+            room['gone'] = (room.get('gone') or set()) - {u}
+            room.get('away', {}).pop(u, None)
         if all(m.get('bot') for m in room['members']):
             self._drop_room(key)
             return
@@ -133,7 +135,8 @@ class Presence:
     @staticmethod
     def _pass_host(room: dict):
         """房主走了就換下一個還在的人。"""
-        stay = [m['uid'] for m in room['members'] if not m.get('bot') and m['uid'] not in (room.get('gone') or ())]
+        real = [m['uid'] for m in room['members'] if not m.get('bot')]
+        stay = [u for u in real if u not in (room.get('gone') or ())] or ([] if room['host'] in real else real)
         if stay and room['host'] not in stay:
             room['host'] = stay[0]
 

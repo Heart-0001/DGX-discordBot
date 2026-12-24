@@ -1,7 +1,7 @@
 """桌遊房間 Cog：霧港議會、暮影王庭、大老二、UNO、日本麻將、象棋、西洋棋共用。協定見 tools/BOARD_PROTOCOL.md。
 
-每個語音頻道、每款遊戲各一間房，走 cogs/act_live.py 的 WebSocket：
-  上行 {type:'board', id, game, op, ...}；下行 {type:'board', id, ok, data|error}、{type:'board-push', game, data}
+每個語音頻道、每款遊戲可以同時開好幾桌(games/rooms.py)，走 cogs/act_live.py 的 WebSocket：
+  上行 {type:'board', id, game, op, room, ...}；下行 {type:'board', id, ok, data|error}、{type:'board-push', game, data}
 狀態存 data/boards.json，重啟後接著玩；戰績存 data/boards_stats.json。關掉 Activity 的人怎麼處理在 games/presence.py。
 """
 from __future__ import annotations
@@ -21,8 +21,8 @@ from games.board_base import BOT_UID_MAX, BoardError, BoardGame
 from games.duel import ChessGame, XiangqiGame
 from games.dusk import DuskGame
 from games.harbor import HarborGame
-from games.presence import Presence
 from games.riichi import RiichiGame
+from games.rooms import Key, Rooms
 from games.uno import UnoGame
 
 log = logging.getLogger(__name__)
@@ -35,8 +35,6 @@ BOT_FAST = 0.3            # 大家同時按的步驟(投票…)不用演；下�
 EVENT_PAUSE = 2.2         # 有大字提示時，電腦多等一下讓人看完
 SPEED = 1.0               # 上面這些停頓的倍率(測試設 0)
 AWAY_AFTER = 2            # 連續逾時幾次就先由電腦代打
-
-Key = tuple[str, int]     # (game, cid)
 
 
 def _write_json(path: str, data: Any):
@@ -68,7 +66,10 @@ def _read_json(path: str) -> dict:
         return {}
 
 
-class BoardsCog(Presence, commands.Cog):
+class BoardsCog(Rooms, commands.Cog):
+    ERROR = BoardError
+    log = log
+
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.rooms: dict[Key, dict[str, Any]] = {}
@@ -76,7 +77,8 @@ class BoardsCog(Presence, commands.Cog):
         self._timers: dict[Key, asyncio.Task] = {}
         self._bots: dict[Key, asyncio.Task] = {}
         self._roll: Optional[asyncio.Task] = None
-        self.watch: dict[Key, dict[int, str]] = {}      # 正開著這款畫面的人：uid → 名字(觀戰名單)
+        self.watch: dict[Key, dict[int, str]] = {}
+        self._lists: dict[tuple[str, int], Any] = {}
         self._load()
 
     async def cog_load(self):
@@ -93,9 +95,9 @@ class BoardsCog(Presence, commands.Cog):
     def _load(self):
         for k, v in _read_json(DATA_FILE).items():
             try:
-                name, cid = k.split(':')
+                name, cid, no = (k.split(':') + ['1'])[:3]           # 以前一個頻道只有一桌，沒有桌號
                 cls = GAMES[name]
-                self.rooms[(name, int(cid))] = {
+                self.rooms[(name, int(cid), int(no))] = {
                     'gid': int(v['gid']), 'host': int(v['host']), 'members': v['members'],
                     'options': cls.norm_options(v.get('options')), 'deadline': v.get('deadline'),
                     'game': cls.from_dict(v['game']) if v.get('game') else None,
@@ -105,17 +107,17 @@ class BoardsCog(Presence, commands.Cog):
                 log.warning(f'🎲 略過壞掉的房間 {k}: {e!r}')
 
     def _save(self):
-        for (name, _), room in self.rooms.items():
+        for (name, *_), room in self.rooms.items():
             g = room['game']
             if g and g.phase == 'gameover' and not room['counted']:
                 room['counted'] = True
                 for uid, pts in g.points().items():
                     room['totals'][str(uid)] = round(room['totals'].get(str(uid), 0) + pts, 1)
                 self._count(name, g)
-        _write_json(DATA_FILE, {f'{n}:{c}': {
+        _write_json(DATA_FILE, {f'{n}:{c}:{no}': {
             'gid': r['gid'], 'host': r['host'], 'members': r['members'], 'options': r['options'],
             'deadline': r['deadline'], 'counted': r['counted'], 'totals': r['totals'], 'game': r['game'].to_dict() if r['game'] else None,
-        } for (n, c), r in self.rooms.items()})
+        } for (n, c, no), r in self.rooms.items()})
 
     def _count(self, name: str, g: BoardGame):
         if not g.COUNT_BOTS and any(p['uid'] < BOT_UID_MAX for p in g.players):
@@ -136,8 +138,11 @@ class BoardsCog(Presence, commands.Cog):
     def _playing(room: Optional[dict]) -> bool:
         return bool(room and room['game'] and room['game'].phase != 'gameover')
 
-    def _cid(self, key: Key) -> int:
-        return key[1]
+    def _max(self, key: Key) -> int:
+        return GAMES[key[0]].MAX
+
+    def _message(self, key: Key, uid: int) -> dict[str, Any]:
+        return {'type': 'board-push', 'game': key[0], 'data': self._view(key, uid)}
 
     def _say(self, room: dict, name: str, back: bool):
         g = room['game']
@@ -146,13 +151,13 @@ class BoardsCog(Presence, commands.Cog):
         g.announce(icon, title, '' if back else '先由電腦代打，回來就能接著玩')
 
     def _view(self, key: Key, uid: Optional[int]) -> dict[str, Any]:
-        name, _ = key
+        name = key[0]
         cls, room = GAMES[name], self.rooms.get(key)
         out: dict[str, Any] = {
             'game_key': name, 'status': 'none', 'logged_in': uid is not None, 'my_uid': str(uid) if uid is not None else None,
             'host': None, 'members': [], 'options': cls.norm_options({}), 'joined': False, 'is_host': False,
             'why': '', 'min': cls.MIN, 'max': cls.MAX, 'deadline': None, 'now': time.time(), 'away': False, 'game': None,
-            'watchers': [], 'scored': cls.points is not BoardGame.points, 'paused': False,
+            'watchers': [], 'scored': cls.points is not BoardGame.points, 'paused': False, **self._where(key, uid),
         }
         if not room or uid is None:
             return out
@@ -169,44 +174,8 @@ class BoardsCog(Presence, commands.Cog):
                    members=members, options=room['options'], joined=any(m['uid'] == uid for m in room['members']),
                    is_host=room['host'] == uid, why=cls.check(len(members), room['options']),
                    deadline=room['deadline'], away=room['away'].get(uid, 0) >= AWAY_AFTER,
-                   can_disband=self._may_disband(key, uid), paused=self._deserted(room), watchers=self._watchers(key, room, uid), game=g.view(uid) if g else None)
+                   can_disband=self._may_disband(key, uid), paused=self._deserted(room), watchers=self._watchers(key, uid), game=g.view(uid) if g else None)
         return out
-
-    def _watchers(self, key: Key, room: dict, viewer: Optional[int] = None) -> list[str]:
-        """正在看、沒下場的人；給某個人看的名單不列他自己"""
-        act = self.bot.get_cog('ActLiveCog')
-        here = act.users_in(key[1]) if act else set()
-        seated = {m['uid'] for m in room['members']}
-        return [n for u, n in self.watch.get(key, {}).items() if u in here and u not in seated and u != viewer]
-
-    async def left(self, cid: int, uid: int, quit_: bool = False):
-        """有人斷線(cogs/act_live.py 通知)：從觀戰名單拿掉；下場的人由點名處理。同一個人還開著別的視窗就不動"""
-        act = self.bot.get_cog('ActLiveCog')
-        if act and uid in act.users_in(cid):
-            return
-        if quit_:
-            self._note_quit(cid, uid)
-        for key, seen in list(self.watch.items()):
-            if key[1] != cid or seen.pop(uid, None) is None:
-                continue
-            room = self.rooms.get(key)
-            if room and not any(m['uid'] == uid for m in room['members']):
-                await self._push(key)
-
-    async def _push(self, key: Key, also: Optional[set[int]] = None):
-        act = self.bot.get_cog('ActLiveCog')
-        if not act:
-            return
-        room, cid = self.rooms.get(key), key[1]
-        targets = set(also or ())
-        if room:
-            targets |= {m['uid'] for m in room['members'] if not m.get('bot')}
-        targets |= {u for u in act.users_in(cid) if not room or self._in_voice(room['gid'], cid, u)}     # 房間收掉了：開著的人都要知道
-        for uid in targets:
-            try:
-                await act.send_channel_user(cid, uid, {'type': 'board-push', 'game': key[0], 'data': self._view(key, uid)})
-            except Exception as e:
-                log.warning(f'🎲 推送給 {uid} 失敗: {e!r}')
 
     # ── 倒數 ──
     def _arm(self, key: Key):
@@ -317,35 +286,40 @@ class BoardsCog(Presence, commands.Cog):
             if not cid:
                 raise BoardError('找不到語音頻道，請在語音頻道中開啟 Activity')
             if name == 'hub':        # 遊戲選單：每款目前的狀態
-                await self._reply(ws, rid, {'rooms': {k: self._brief((k, cid)) for k in GAMES} if sess else {}})
+                await self._reply(ws, rid, {'rooms': {k: self._brief(k, cid) for k in GAMES if self._may_look((k, cid, 0), uid)} if sess else {}})
                 return
             if not isinstance(game, str) or game not in GAMES:
                 raise BoardError('沒有這款遊戲')
-            key: Key = (game, cid)
+            key, seat, more = self._pick(game, cid, uid, m.get('room')), self._seat(game, cid, uid), []
             if uid is not None:
-                await self._welcome(key, uid)
-            room = self.rooms.get(key)
-            if name in ('state', 'watch'):       # watch = 打開 / 關掉這款的畫面，順便進出觀戰名單
-                if room and uid is not None and not any(x['uid'] == uid for x in room['members']) \
-                        and not self._in_voice(room['gid'], cid, uid):
+                for k in {key, seat} & set(self.rooms):
+                    await self._welcome(k, uid)
+            uname = str(sess.get('name') or f'玩家{uid % 1000}') if sess else ''
+            if name in ('state', 'watch'):       # watch = 打開 / 關掉這一桌的畫面，順便進出觀戰名單
+                off = name == 'watch' and m.get('on') is False
+                if off:
+                    key = (game, cid, 0)
+                elif uid is not None and not self._may_look(key, uid):
                     raise BoardError('請先加入這個語音頻道才能查看牌桌')
-                was = self._watchers(key, room) if room else []
-                if name == 'watch' and uid is not None:
-                    self.watch.setdefault(key, {}).pop(uid, None)
-                    if m.get('on') is not False:
-                        self.watch[key][uid] = str(sess.get('name') or f'玩家{uid % 1000}')
+                moved = self._look(key, uid, None if off else uname) if name == 'watch' and uid is not None else []
                 await self._reply(ws, rid, self._view(key, uid))
-                if room and self._watchers(key, room) != was:
-                    await self._push(key)
+                for k in moved:
+                    await self._push(k)
                 return
             if uid is None:
                 raise BoardError('要先授權登入才能玩（重開 Activity 時按「授權」）')
             fn = getattr(self, f'_op_{name}', None) if name in OPS else None
-            if fn is None:
+            if fn is None and name not in ('new', 'join'):
                 raise BoardError(f'不支援的操作：{name}')
-            before = {x['uid'] for x in room['members'] if not x.get('bot')} if room else set()
-            uname = str(sess.get('name') or f'玩家{uid % 1000}')
-            fn(key, gid, uid, uname, m)
+            before = {x['uid'] for x in self.rooms[key]['members'] if not x.get('bot')} if key in self.rooms else set()
+            if fn:
+                fn(key, gid, uid, uname, m)
+                if name == 'leave':
+                    before, more = {uid}, [key, *self._look(key, uid, None)]
+                    key = (game, cid, 0)
+            else:
+                key, old = self._sit(key, gid, uid, uname, new=name == 'new')
+                more = [old, *self._look(key, uid, uname)]
         except BoardError as e:
             await self._reply(ws, rid, error=str(e))
             return
@@ -354,13 +328,9 @@ class BoardsCog(Presence, commands.Cog):
             await self._reply(ws, rid, error='出了點問題，等一下再試')
             return
         await self._reply(ws, rid, self._view(key, uid))
-        await self._push(key, before)
-        self._kick_bots(key)
-
-    def _brief(self, key: Key) -> dict[str, Any]:
-        room = self.rooms.get(key)
-        return {'status': 'none' if not room else 'playing' if self._playing(room) else 'lobby',
-                'n': len(room['members']) if room else 0}
+        for k in {k for k in (key, *more) if k and k[2]}:
+            await self._push(k, before)
+            self._kick_bots(k)
 
     # ── 各操作 ──
     def _room(self, key: Key) -> dict[str, Any]:
@@ -377,7 +347,7 @@ class BoardsCog(Presence, commands.Cog):
             raise BoardError('只有房主可以這樣做')
         return room
 
-    def _op_join(self, key: Key, gid: int, uid: int, uname: str, m: dict):
+    def _enter(self, key: Key, gid: int, uid: int, uname: str):
         room = self.rooms.get(key)
         mine = next((x for x in room['members'] if x['uid'] == uid), None) if room else None
         if mine:
@@ -400,6 +370,8 @@ class BoardsCog(Presence, commands.Cog):
         self._save()
 
     def _op_leave(self, key: Key, gid: int, uid: int, uname: str, m: dict):
+        if self._seat(*key[:2], uid) != key:
+            raise BoardError('你不在這間房裡')
         self._lobby(key, uid, host=False)
         self._leave_room(key, {uid})
 
@@ -477,6 +449,7 @@ class BoardsCog(Presence, commands.Cog):
             if t:
                 t.cancel()
         self.rooms.pop(key)
+        self.watch.pop(key, None)
         self._save()
 
     @staticmethod
@@ -489,7 +462,7 @@ class BoardsCog(Presence, commands.Cog):
             pass
 
 
-OPS = {'join', 'leave', 'options', 'add_bot', 'remove_bot', 'start', 'lobby', 'reset', 'act', 'disband'}
+OPS = {'leave', 'options', 'add_bot', 'remove_bot', 'start', 'lobby', 'reset', 'act', 'disband'}
 
 
 async def setup(bot: commands.Bot):

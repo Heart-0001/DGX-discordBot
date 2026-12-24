@@ -327,6 +327,8 @@ const duel = {
       <div><b>誰先走</b>${seg(v, 'first', [['swap', '輪流'], ['host', '房主'], ['guest', '對手']])}</div>
       ${v.members.some((m) => m.bot) ? `<div><b>電腦</b>${seg(v, 'level', [['easy', '簡單'], ['normal', '普通'], ['hard', '困難']])}</div>` : ''}</div>`;
   },
+  opened() { seen = { key: '', n: 0, at: -9999 }; },      // 換桌：動畫重新算
+
   step(g) {                                               // 換人走了：輪到我就回到現在的盤面
     if (g.pending?.mine || g.phase === 'gameover') ui.keepPly = null;
     delete ui.keepResign;

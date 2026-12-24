@@ -20,6 +20,7 @@ OPEN = ('chi', 'pon', 'minkan', 'kakan')
 KANS = ('ankan', 'minkan', 'kakan')
 LIMITS = {2000: '滿貫', 3000: '跳滿', 4000: '倍滿', 6000: '三倍滿', 8000: '累計役滿'}
 YAKUMAN_NAME = {1: '役滿', 2: '兩倍役滿', 3: '三倍役滿', 4: '四倍役滿', 5: '五倍役滿', 6: '六倍役滿'}
+NORTH = 30
 PAO = ('大三元', '大四喜')                   # 有包牌的役滿
 
 
@@ -30,9 +31,11 @@ def counts(tiles: Iterable[int]) -> list[int]:
     return c
 
 
-def dora_of(indicator: int) -> int:
-    """指示牌 → 寶牌的牌種。"""
+def dora_of(indicator: int, three: bool = False) -> int:
+    """指示牌 → 寶牌的牌種。three = 三人麻將：沒有二萬到八萬，一萬的下一張是九萬。"""
     k = indicator >> 2
+    if three and k == 0:
+        return 8
     if k < 27:
         return k // 9 * 9 + (k % 9 + 1) % 9
     return 27 + (k - 26) % 4 if k < 31 else 31 + (k - 30) % 3
@@ -142,11 +145,11 @@ def _need(c: tuple[int, ...], a: int, b: int, runs: bool) -> tuple[int, ...]:
     return tuple(out)
 
 
-def shanten(c: list[int], melds: int = 0) -> int:
-    """c = 手上的張數(3n+1 或 3n+2 張)，melds = 已經副露 / 暗槓幾組。"""
+def shanten(c: list[int], melds: int = 0, three: bool = False) -> int:
+    """c = 手上的張數(3n+1 或 3n+2 張)，melds = 已經副露 / 暗槓幾組，three = 三人麻將(萬子不能組順子)。"""
     acc = (0,) + (_FAR,) * 9
-    for _, part, runs in _parts(c):
-        n, nxt = _need(part, 0, 0, runs), [_FAR] * 10
+    for at, part, runs in _parts(c):
+        n, nxt = _need(part, 0, 0, runs and not (three and at == 0)), [_FAR] * 10
         for i in range(10):
             if acc[i] >= _FAR:
                 continue
@@ -337,7 +340,7 @@ def evaluate(hand: list[int], melds: list[dict], win: int, ctx: dict[str, Any]) 
     """這副牌和不和得了、值多少。hand 含和的那張(win)；沒有役回傳 None。
 
     ctx：tsumo、seat(自風 0..3)、round(場風)必填；riichi(1 立直、2 兩立直)、ippatsu、rinshan、chankan、last(海底 / 河底)、
-    first(第一巡沒人鳴牌)、dora / ura(指示牌)、red(有沒有紅五)選填。
+    first(第一巡沒人鳴牌)、dora / ura(指示牌)、red(有沒有紅五)、three(三人麻將)、north(拔了幾張北)選填。
     回傳 {yaku: [[名稱, 翻]], han, fu, yakuman(幾倍，0 = 不是), base, limit}。
     """
     best = None
@@ -355,12 +358,15 @@ def evaluate(hand: list[int], melds: list[dict], win: int, ctx: dict[str, Any]) 
             fu = _fu(form, ctx, any(t == '平和' for t, _ in yaku))
             tiles = [*hand, *(t for m in melds for t in m['tiles'])]
             for label, inds in (('寶牌', ctx.get('dora')), ('裡寶牌', ctx.get('ura') if ctx.get('riichi') else None)):
-                n = sum(form['all'][dora_of(i)] for i in inds or ())
+                hit = [dora_of(i, ctx.get('three', False)) for i in inds or ()]
+                n = sum(form['all'][k] + ctx.get('north', 0) * (k == NORTH) for k in hit)
                 if n:
                     yaku.append((label, n))
             reds = sum(t in RED for t in tiles) if ctx.get('red', True) else 0
             if reds:
                 yaku.append(('紅寶牌', reds))
+            if ctx.get('north'):
+                yaku.append(('拔北', ctx['north']))           # 寶牌，不算役
             han = sum(x for _, x in yaku)
             base, limit = basic(han, fu)
             got = {'yaku': [[t, x] for t, x in yaku], 'han': han, 'fu': fu, 'yakuman': 0, 'base': base, 'limit': limit}

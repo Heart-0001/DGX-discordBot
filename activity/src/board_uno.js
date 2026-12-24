@@ -164,6 +164,7 @@ function effect(panel, g, a) {
 }
 
 export const uno = {
+  opened() { done = null; },      // 換桌：動畫重新算
   sub: (g) => (!g.pending ? '' : g.pending.mine ? '輪到你' : `輪到 ${g.players[g.pending.seats[0]].name}`),
 
   options(v) {

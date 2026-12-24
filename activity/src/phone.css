@@ -9,6 +9,20 @@
   --vw: calc(100vw - var(--sal) - var(--sar));      /* 扣掉安全區以後能用的寬、高 */
   --vh: calc(100vh - var(--sat) - var(--sab));
 }
+/* Android 的 Discord 可能回報 0，畫面卻是從狀態列底下開始(2026-12-24 使用者的手機，最上面的按鈕被切掉一半)。
+   所以自己留最少的距離，回報的值夠大才照它的；按鈕不要貼著手機邊緣。 */
+html.is-mobile:not(.pip) {
+  --sat: max(60px, 8px + var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  --sab: max(24px, var(--discord-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+@media (min-aspect-ratio: 1/1) {
+  html.is-mobile:not(.pip) {
+    --sat: max(28px, var(--discord-safe-area-inset-top, env(safe-area-inset-top, 0px)));
+    --sar: max(28px, var(--discord-safe-area-inset-right, env(safe-area-inset-right, 0px)));
+    --sab: max(20px, var(--discord-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    --sal: max(28px, var(--discord-safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  }
+}
 html.is-mobile { touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 html.is-mobile body { -webkit-user-select: none; -webkit-touch-callout: none; }
 html.is-mobile input { -webkit-user-select: text; }

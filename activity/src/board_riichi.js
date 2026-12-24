@@ -4,9 +4,12 @@ import { act, esc, render, signed, timeBar, ui } from './boards.js';
 import { seg } from './board_duel.js';
 import { KINDS, TILE_SPRITE, isRed, tile, tileFace, tileName } from './mahjong_tiles.js';
 
-const PREFS = [['win', '自動和牌', '自動和'], ['nocall', '不鳴牌', '不鳴牌'], ['cut', '摸切', '摸切']];
+const PREFS = [['win', '自動和牌', '自動和'], ['nocall', '不鳴牌', '不鳴牌'], ['cut', '摸切', '摸切'], ['north', '自動拔北', '自動 拔北']];
 const touch = () => matchMedia('(hover: none)').matches;
-const pos = (g, seat) => (seat - (g.me ?? 0) + 4) % 4;
+const three = (g) => g.players.length === 3;
+/** 從 me 看過去 seat 坐哪：0 自己、1 下家(右)、2 對家、3 上家(左)。三人沒有對家 */
+const side = (g, seat, me) => { const n = g.players.length, d = (seat - me + n) % n; return n === 3 && d === 2 ? 3 : d; };
+const pos = (g, seat) => side(g, seat, g.me ?? 0);
 const reds = (g) => g.options.red;
 const pts = (n) => (n < 0 ? `−${-n}` : n);
 const T = (g, t, cls = '') => tile(t, cls, reds(g));
@@ -15,8 +18,8 @@ const K = (k, cls = '') => tile(4 * k + 3, cls);
 // ── 牌河、副露 ──
 function riverHtml(g, p) {
   // 橫放的是立直宣言牌；被鳴走就換下一張還在的
-  const from = p.river.findIndex((x) => x.riichi), side = from < 0 ? -1 : p.river.findIndex((x, i) => i >= from && !x.called);
-  const list = p.river.map((x, i) => ({ ...x, side: i === side }));
+  const from = p.river.findIndex((x) => x.riichi), turned = from < 0 ? -1 : p.river.findIndex((x, i) => i >= from && !x.called);
+  const list = p.river.map((x, i) => ({ ...x, side: i === turned }));
   const rows = [list.slice(0, 6), list.slice(6, 12), list.slice(12)];
   const at = g.last?.seat === p.seat && g.last.tile === p.river.at(-1)?.t ? p.river.length - 1 : -1;     // 加槓的那張不在牌河
   return `<div class="mj-river">${rows.map((r, n) => `<div>${r.map((x, i) => T(g, x.t, `${x.side ? 'is-side ' : ''}${x.called ? 'is-gone ' : ''}${x.cut ? 'is-cut ' : ''}${n * 6 + i === at && !x.called ? 'is-last' : ''}`)).join('')}</div>`).join('')}</div>`;
@@ -25,13 +28,13 @@ function riverHtml(g, p) {
 function meldHtml(g, m, seat) {
   if (m.type === 'ankan') return `<span class="mj-meld">${m.tiles.map((t, i) => (i % 3 ? T(g, isRed(m.tiles[0], reds(g)) && i === 1 ? m.tiles[0] : m.tiles[i]) : T(g, null))).join('')}</span>`;
   const rest = m.tiles.filter((t) => t !== m.called && t !== m.added);
-  const side = T(g, m.called, 'is-side');
-  const got = m.type === 'kakan' ? `<span class="mj-stack">${T(g, m.added, 'is-side')}${side}</span>` : side;
+  const laid = T(g, m.called, 'is-side');
+  const got = m.type === 'kakan' ? `<span class="mj-stack">${T(g, m.added, 'is-side')}${laid}</span>` : laid;
   const list = rest.map((t) => T(g, t));
-  list.splice([0, rest.length, 1, 0][(m.from - seat + 4) % 4], 0, got);
+  list.splice([0, rest.length, 1, 0][side(g, m.from, seat)], 0, got);
   return `<span class="mj-meld">${list.join('')}</span>`;
 }
-const melds = (g, p) => (p.melds.length ? `<span class="mj-melds">${p.melds.map((m) => meldHtml(g, m, p.seat)).join('')}</span>` : '');
+const melds = (g, p) => (p.melds.length || p.north.length ? `<span class="mj-melds">${p.melds.map((m) => meldHtml(g, m, p.seat)).join('')}${p.north.length ? `<span class="mj-meld is-north">${p.north.map((t) => T(g, t)).join('')}</span>` : ''}</span>` : '');
 
 function sideHtml(g, p) {
   const at = pos(g, p.seat);
@@ -42,7 +45,7 @@ function sideHtml(g, p) {
 }
 function plateHtml(g, p) {
   return `<div class="mj-plate${p.active ? ' is-active' : ''}" data-pos="${pos(g, p.seat)}"><b>${p.bot ? '<span class="mj-bot">🤖 </span>' : ''}${esc(p.name)}</b>
-    <span><i>${p.wind}</i><strong>${pts(p.score)}</strong>${p.riichi ? '<em>立直</em>' : ''}</span></div>`;
+    <span><i>${p.wind}</i><strong>${pts(p.score)}</strong>${p.north.length ? `<small>北 ${p.north.length}</small>` : ''}${p.riichi ? '<em>立直</em>' : ''}</span></div>`;
 }
 const midHtml = (g) => `<div class="mj-mid"><b>${g.title.split(' ')[0]}</b>${g.honba ? `<span>${g.honba} 本場</span>` : ''}<span>剩 <strong>${g.left}</strong> 張</span>${g.sticks ? `<span class="mj-sticks"><i class="mj-rod"></i>× ${g.sticks}</span>` : ''}</div>`;
 
@@ -80,6 +83,7 @@ function buttons(g) {
     out.push(b('is-pass', 'data-do="pass"', '不要'));
   } else {
     if (o.tsumo) out.push(b('is-win', 'data-do="tsumo"', '自摸'));
+    if (o.north) out.push(b('is-north', 'data-do="north"', '拔北', [4 * 30 + 3]));
     if (o.riichi.length) out.push(ui.riichi ? '<button class="mj-do is-pass" data-act="riichi" data-k="riichi">取消立直</button>' : '<button class="mj-do is-riichi" data-act="riichi" data-k="riichi">立直</button>');
     for (const x of o.kans) out.push(b('', `data-do="kan" data-kan="${x.k}"`, '槓', [4 * x.k + 3]));
     if (o.nine) out.push(b('', 'data-do="nine"', '九種九牌流局'));
@@ -104,7 +108,7 @@ function mineHtml(g, v) {
   const p = g.players[g.me];
   return `<div class="mj-me${g.pending?.mine ? ' is-active' : ''}">${timeBar(v)}${handHtml(g, p)}</div>`;
 }
-const prefsHtml = (g) => (g.prefs ? `<div class="mj-prefs" role="group" aria-label="自動">${PREFS.map(([k, name, short]) => `<button data-act="pref" data-any data-p="${k}" data-k="p${k}" aria-pressed="${g.prefs[k]}" title="${name}">${short}</button>`).join('')}</div>` : '');
+const prefsHtml = (g) => (g.prefs ? `<div class="mj-prefs" role="group" aria-label="自動">${PREFS.filter(([k]) => k !== 'north' || three(g)).map(([k, name, short]) => `<button data-act="pref" data-any data-p="${k}" data-k="p${k}" aria-pressed="${g.prefs[k]}" title="${name}">${short}</button>`).join('')}</div>` : '');
 const doraHtml = (g) => `<div class="mj-dora" title="寶牌指示牌：寶牌是它的下一張"><small>寶牌指示</small><span>${[0, 1, 2, 3, 4].map((i) => T(g, g.dora[i] ?? null)).join('')}</span></div>`;
 
 // ── 一局的結果 ──
@@ -113,7 +117,7 @@ function winHtml(g, w) {
   const how = r.from === null ? '自摸' : `榮和，${esc(g.players[r.from].name)} 放銃`;
   const size = w.yakuman ? '' : `<span>${w.han} 翻${w.fu ? ` ${w.fu} 符` : ''}</span>`;
   return `<section class="mj-win"><h3>${esc(p.name)} <small>${how}</small></h3>
-    <div class="mj-shown"><span class="mj-mine">${w.hand.map((t) => T(g, t)).join('')}${T(g, w.tile, 'is-new is-hit')}</span>${melds(g, { ...p, melds: w.melds })}</div>
+    <div class="mj-shown"><span class="mj-mine">${w.hand.map((t) => T(g, t)).join('')}${T(g, w.tile, 'is-new is-hit')}</span>${melds(g, { ...p, melds: w.melds, north: w.north })}</div>
     <ul class="mj-yaku">${w.yaku.map(([t, n]) => `<li><b>${t}</b><span>${w.yakuman ? (n > 1 ? `${n} 倍役滿` : '役滿') : `${n} 翻`}</span></li>`).join('')}</ul>
     <p class="mj-sum">${size}${w.limit ? `<em>${w.limit}</em>` : ''}<strong>${w.gain}</strong> 點${w.pao.length ? `<small>${w.pao.map((s) => esc(g.players[s].name)).join('、')} 包牌</small>` : ''}</p></section>`;
 }
@@ -125,7 +129,7 @@ function endHtml(g) {
   const dora = r.type === 'win' ? `<div class="mj-doras"><span>寶牌指示 ${r.dora.map((t) => T(g, t)).join('')}</span>${r.ura.length ? `<span>裡寶牌指示 ${r.ura.map((t) => T(g, t)).join('')}</span>` : ''}</div>` : '';
   const wait = p.seats.map((s) => esc(g.players[s].name)).join('、');
   return `<div class="mj-end"><p class="mj-ttl">${r.title}</p>${head}${all}${dora}
-    <ol class="mj-pts">${g.players.map((x, i) => `<li${r.delta[i] > 0 ? ' class="is-up"' : r.delta[i] < 0 ? ' class="is-down"' : ''}><b>${esc(x.name)}</b><span>${pts(x.score)}</span><strong>${r.delta[i] ? signed(r.delta[i]) : ''}</strong></li>`).join('')}</ol>
+    <ol class="mj-pts" data-n="${g.players.length}">${g.players.map((x, i) => `<li${r.delta[i] > 0 ? ' class="is-up"' : r.delta[i] < 0 ? ' class="is-down"' : ''}><b>${esc(x.name)}</b><span>${pts(x.score)}</span><strong>${r.delta[i] ? signed(r.delta[i]) : ''}</strong></li>`).join('')}</ol>
     ${p.mine ? `<button class="bd-btn bd-pri" data-act="ready" data-k="ready">${r.last ? '看總結' : '下一局'}</button>` : `<p class="bd-note">等 ${wait}</p>`}</div>`;
 }
 
@@ -139,14 +143,41 @@ function hover(panel, g, k) {
   if (box) box.innerHTML = tipHtml(g);
 }
 
+// ── 役滿的特效：蓋滿整個畫面，點一下跳過 ──
+let ended;                                                 // 上次看到的結果；undefined = 剛打開，不補播
+function yakumanFx(panel, g) {
+  const r = g.pending?.kind === 'end' && g.result, id = r ? `${g.deals}:${r.title}` : '';
+  const fresh = ended === '' && id;
+  ended = id;
+  if (!id) panel.querySelector('.mj-fx')?.remove();
+  const w = fresh && r.type === 'win' && r.wins.filter((x) => x.yakuman || x.limit === '累計役滿').sort((a, b) => b.gain - a.gain)[0];
+  if (!w) return;
+  const lines = w.yakuman ? w.yaku.map(([t]) => t) : ['累計役滿'], tiles = [...w.hand, ...w.melds.flatMap((m) => m.tiles), w.tile];
+  const box = document.createElement('div');
+  box.className = 'mj-fx';
+  box.dataset.lines = Math.min(lines.length, 4);
+  box.innerHTML = `<i class="mj-rays"></i><div class="mj-fx-in"><b class="mj-fx-who">${esc(g.players[w.seat].name)}</b>
+    <div class="mj-fx-tiles">${tiles.map((t, i) => T(g, t, i === tiles.length - 1 ? 'is-hit' : '').replace('<i ', `<i style="animation-delay:${i * 45}ms" `)).join('')}</div>
+    <div class="mj-fx-name">${lines.map((t, i) => `<strong style="--n:${t.length};animation-delay:${900 + i * 420}ms">${t}</strong>`).join('')}</div>
+    <p style="animation-delay:${1300 + lines.length * 420}ms">${w.yakuman ? w.limit : '13 翻以上'}<em>${w.gain}</em>點</p></div>`;
+  const bye = () => box.remove();
+  box.addEventListener('click', (ev) => { ev.stopPropagation(); bye(); });
+  box.addEventListener('animationend', (ev) => { if (ev.target === box) bye(); });
+  box.style.animationDelay = `${3300 + lines.length * 420}ms`;
+  panel.querySelector('.mj-fx')?.remove();
+  panel.append(box);
+}
+
 let drop = '';                                             // 動畫演過的那張
 export const riichi = {
+  opened() { ended = undefined; said = { id: '', at: 0 }; drop = ''; },      // 換桌：動畫重新算
   sub: (g) => (g.phase === 'gameover' ? '' : `${g.title}　${g.pending?.kind === 'end' ? '看結果' : g.pending?.mine ? (g.pending.kind === 'turn' ? '輪到你打牌' : '要不要這張？') : g.players.find((p) => p.active) ? `輪到 ${g.players.find((p) => p.active).name}` : '等大家決定'}`),
 
   options(v) {
-    return `<div class="bd-opts du-opts"><div><b>長度</b>${seg(v, 'length', [['east', '東風（短）'], ['south', '半莊（長）']])}</div>
+    const n = v.members.length;
+    return `<p class="mj-mode"><b>${n === 3 ? '現在開始是三人麻將' : n === 4 ? '現在開始是四人麻將' : '三個人或四個人都能開'}</b><small>${n === 3 ? '沒有二萬到八萬，不能吃，北可以拔。再加一個人就是四人' : n === 4 ? '少一個人就是三人' : '人不夠就加電腦'}</small></p><div class="bd-opts du-opts"><div><b>長度</b>${seg(v, 'length', [['east', '東風（短）'], ['south', '半莊（長）']])}</div>
       <div><b>時間</b>${seg(v, 'clock', [['fast', '5+10 秒'], ['normal', '8+20 秒'], ['slow', '60 秒']])}</div>
-      <label><input type="checkbox" data-opt="red"${v.options.red ? ' checked' : ''}${v.is_host ? '' : ' disabled'}><span><b>紅五</b><small>紅色的五萬、五筒、五索各一張，每張多一翻</small></span></label></div>`;
+      <label><input type="checkbox" data-opt="red"${v.options.red ? ' checked' : ''}${v.is_host ? '' : ' disabled'}><span><b>紅五</b><small>紅色的五，每張多一翻</small></span></label></div>`;
   },
 
   init(panel, now) {
@@ -163,7 +194,7 @@ export const riichi = {
 
   table(g, v) {
     const say = sayHtml(g);
-    return `<div class="mj-wrap"${g.me === null ? ' data-watch' : ''}><div class="mj-table">${g.players.map((p) => sideHtml(g, p)).join('')}${midHtml(g)}${say}</div>
+    return `<div class="mj-wrap" data-n="${g.players.length}"${g.me === null ? ' data-watch' : ''}><div class="mj-table">${g.players.map((p) => sideHtml(g, p)).join('')}${midHtml(g)}${say}</div>
       ${g.players.map((p) => plateHtml(g, p)).join('')}${doraHtml(g)}<div class="mj-tips">${tipHtml(g)}</div>${prefsHtml(g)}
       <div class="mj-go">${buttons(g)}</div>${mineHtml(g, v)}</div>`;
   },
@@ -171,6 +202,7 @@ export const riichi = {
   modal: (g) => (g.pending?.kind === 'end' ? endHtml(g) : ''),
 
   after(panel, g) {
+    yakumanFx(panel, g);
     if (ui.over !== undefined) { const k = ui.over; ui.over = undefined; hover(panel, g, k); }
     const el = panel.querySelector('.mj-river .is-last');
     const id = el ? `${g.deals}:${g.last.seat}:${g.last.tile}` : '';

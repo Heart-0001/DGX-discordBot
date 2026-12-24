@@ -3,6 +3,7 @@
 // ?mode=frontier&mock=1（可加 &exp=1）時改走 frontier_mock.js。
 
 import { clock, sendFrontier, onFrontier } from './live.js';
+import { brief, homeButton, hostOf, listHtml, tracker } from './rooms.js';
 import { openRules } from './board_rules.js';
 import { mockFrontier, setMockFrontierPush } from './frontier_mock.js';
 import { isMobile, lockPortrait } from './phone.js';
@@ -132,7 +133,8 @@ function artHtml(src, fallbackEmoji = '', cls = '') {
 
 let panel = null;
 let fab = null;
-let state = null;
+let state = null;               // 畫面上的那一桌(= T.view)
+const T = tracker();            // 在看哪一桌、坐哪一桌(rooms.js)
 let mockMode = false;
 let busy = false;
 let selectedCardId = null;     // 準備打出的手牌 id
@@ -194,7 +196,7 @@ function setActLocked(locked) {
 }
 
 function callApi(op, args = {}) {
-  return mockMode ? mockFrontier(op, args) : sendFrontier(op, args);
+  return mockMode ? mockFrontier(op, args) : sendFrontier(op, { room: T.at, ...args });
 }
 
 function showErr(msg) {
@@ -205,6 +207,7 @@ function showErr(msg) {
   if (errText) errTimer = setTimeout(() => { errText = ''; if ($('fr-err')) $('fr-err').hidden = true; }, 3500);
 }
 
+const MOVES = new Set(['new', 'join', 'leave', 'disband']);        // 做完會換到另一桌
 async function run(op, args = {}) {
   let lockSeq = null;
   let lockKey = null;
@@ -228,7 +231,7 @@ async function run(op, args = {}) {
   busy = true;
   try {
     const view = await callApi(op, args);
-    applyState(view);
+    applyState(view, MOVES.has(op));
     if (op === 'act' && args?.action?.action === 'use_green' && pendingLock?.seq === lockSeq) {
       pendingLock = null;
       setActLocked(false);
@@ -245,9 +248,25 @@ async function run(op, args = {}) {
   }
 }
 
-function applyState(next) {
+/** 換到第 no 桌(0 = 房間列表) */
+function go(no) {
+  T.at = no;
+  callApi('watch').then(applyState).catch((e) => showErr(e?.message || '操作失敗'));
+}
+
+function applyState(next, moved = false) {
   if (!next) return;
-  state = next;
+  if (mockMode) { const no = next.exists ? 1 : 0; next = { ...next, room: no, my_room: no, rooms: no ? [{ no }] : [] }; }
+  const was = state?.room;
+  T.take(next, moved === true);
+  state = T.view;
+  if (was !== state.room) {      // 換桌：之前那桌的動畫、選到一半的牌都不算
+    lastPlaySeen = lastJudgeSeen = submittedSeq = null;
+    market = judgeShow = trailShow = joePickState = miraPickState = owenPickState = zoneModal = costModal = null;
+    selectedCardId = selectedGreenId = zoomCardId = abilityMode = null;
+    lastEventSeq = state.game?.event_flip_seq || 0;
+    lastRenderMode = 'none';
+  }
   const g = state.game;
   const nextSeq = g?.step_seq ?? null;
   if (nextSeq !== submittedSeq || state.status !== 'playing' || !g?.pending?.for_me) {
@@ -345,11 +364,12 @@ function applyState(next) {
 }
 
 const secsTo = (deadline) => deadline - Date.now() / 1000 - clock.skew;
+const myTurn = () => T.seat?.status === 'playing' && !!T.seat.game?.pending?.for_me;
 function updateFabBadge() {
   if (!fab) return;
-  const mine = state?.status === 'playing' && !!state.game?.pending?.for_me;
+  const mine = myTurn(), seat = T.seat;
   fab.classList.toggle('fr-fab-ping', mine);
-  turn('frontier', { mine, left: state?.deadline ? secsTo(state.deadline) : undefined, shown: !panel.hidden });
+  turn('frontier', { mine, left: seat?.deadline ? secsTo(seat.deadline) : undefined, shown: !panel.hidden && seat?.room === state?.room });
 }
 
 function build() {
@@ -368,11 +388,13 @@ function build() {
   panel.innerHTML = `
     <div class="fr-bg-layer" aria-hidden="true">${artHtml(ART.table_bg, '', 'fr-bg-img')}</div>
     <header class="fr-head">
+      <button id="fr-back" class="fr-btn fr-sm" hidden>‹<span>&nbsp;房間</span></button>
       <div class="fr-title"><b>🤠 荒野槍聲</b><span id="fr-sub" class="fr-sub"></span></div>
       <div id="fr-say" class="fr-say" role="status" aria-live="polite"></div>
       <div class="fr-head-r">
         <span id="fr-conn" class="fr-conn" role="status" aria-live="polite" hidden>⚠️ 連線中斷，重新連線中…</span>
         <span id="fr-timer" class="fr-timer" hidden></span>
+        <button id="fr-home" class="fr-btn fr-sm fr-gold" hidden></button>
         <label id="fr-auto-wrap" class="fr-auto" hidden title="開啟後，被開火或掃射時手上有「閃身」會自動打出">
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
@@ -406,6 +428,7 @@ function build() {
 
   fab.onclick = () => (panel.hidden ? open() : close());
   $('fr-close').onclick = close;
+  $('fr-back').onclick = () => { if (state?.room) go(0); else { fab.onclick(); close(); } };      // 房間 → 房間列表 → 桌遊選單
   $('fr-rules-btn').onclick = () => openRules('frontier');
   $('fr-disband').onclick = () => {
     const b = $('fr-disband');
@@ -428,12 +451,15 @@ function open() {
   panel.hidden = false;
   lockPortrait('frontier', true);
   document.documentElement.classList.add('fr-open');
-  run('state');
+  T.at = 'auto';                  // 有坐下就直接回自己那桌
+  if (mockMode) run('state'); else go('auto');
   startTick();
   render();
 }
 
 function close() {
+  if (!mockMode) sendFrontier('watch', { on: false }).catch(() => {});
+  T.at = 'auto';
   panel.hidden = true;
   lockPortrait('frontier', false);
   document.documentElement.classList.remove('fr-open');
@@ -552,6 +578,12 @@ function render() {
   autoWrap.hidden = !(g && state.status === 'playing' && g.players.some((p) => p.is_me));
   const dis = $('fr-disband');
   if (dis) dis.hidden = !(state.exists && (state.can_disband || mockMode));
+  $('fr-back').hidden = mockMode;
+  const back = state.room ? '房間列表' : '桌遊選單';
+  $('fr-back').title = `回${back}`;
+  $('fr-back').setAttribute('aria-label', `回${back}`);
+  $('fr-back').querySelector('span').textContent = state.room ? '\u00a0房間' : '\u00a0桌遊';
+  homeButton($('fr-home'), T, myTurn());
   if (g) $('fr-auto-cb').checked = !!g.auto_dodge;
 
   const nextMode = (state.status === 'none' || state.status === 'lobby') ? 'lobby'
@@ -572,7 +604,7 @@ function render() {
 
   if (nextMode !== 'table') say.innerHTML = '';
   if (nextMode === 'lobby') {
-    sub.textContent = state.status === 'lobby' ? `大廳 ${state.members.length}/${state.max_players} 人` : '尚未開房';
+    sub.textContent = state.status === 'lobby' ? `${hostOf(state)} 的房間` : '選一間房';
     renderLobby(body);
   } else if (nextMode === 'gameover') {
     sub.textContent = `結算・${g.winner_name || ''}勝`;
@@ -640,6 +672,7 @@ function renderLobby(body) {
   </div>` : '';
 
   let actions = '';
+  const list = !state.room && loggedIn && !mockMode ? `<div class="fr-cb-h"><b>房間</b></div>${listHtml(state, 'fr-btn', 'fr-primary')}` : '';
   if (!loggedIn) {
     actions = '<p class="fr-warn">請先完成 Discord 授權登入才能建立或加入牌桌（重開 Activity 時按「授權」）。</p>';
   } else if (state.status === 'none') {
@@ -665,11 +698,12 @@ function renderLobby(body) {
       ${mockMode ? '<span class="fr-badge fr-b-info">Mock 試玩模式（本地假資料）</span>' : ''}
     </div>
     <div class="fr-lobby-cols${statCards ? ' fr-has-stats' : ''}">
-    <div class="fr-cardbox">
+    <div class="fr-cardbox">${list || `
       <div class="fr-cb-h"><b>目前玩家（${members.length}/${state.max_players}）</b>${need && state.status === 'lobby' ? `<small>還差 ${need} 人</small>` : ''}</div>
       <div class="fr-llist">${memberRows}</div>
       ${optBox}
-      <div class="fr-actions">${actions}</div>
+      ${state.watchers?.length ? `<p class="fr-muted fr-crowd">👀 ${state.watchers.map(esc).join('、')} 在看</p>` : ''}
+      <div class="fr-actions">${actions}</div>`}
     </div>
     ${statCards ? `<div class="fr-cardbox fr-statbox"><div class="fr-cb-h"><b>📊 戰績</b><small><span>🏆 勝率最高　🎭 最常玩　</span>電腦不算</small></div>${statCards}</div>` : ''}
     </div>
@@ -980,10 +1014,10 @@ function renderGameOver(body, g) {
     </div>
     <div class="fr-cardbox">
       <div class="fr-golist">${rows}</div>
-      <div class="fr-actions">
+      ${state.joined ? `<div class="fr-actions">
         <button class="fr-btn fr-gold" data-op="rematch">再來一局</button>
         <button class="fr-btn" data-op="lobby">回到大廳</button>
-      </div>
+      </div>` : ''}
     </div>
   </div>`;
 }
@@ -1317,6 +1351,14 @@ function onPanelClick(ev) {
   const tip = isMobile && seat && !seat.classList.contains('fr-target') && tipUid !== seat.dataset.targetUid ? seat.dataset.targetUid : null;
   if (tip !== tipUid) { tipUid = tip; for (const el of panel.querySelectorAll('.fr-seat')) el.classList.toggle('fr-tip-on', el.dataset.targetUid === tip); }
 
+  const rm = ev.target.closest('[data-room], [data-room-join], [data-room-new]');
+  if (rm && !rm.disabled) {
+    if (rm.dataset.room) go(Number(rm.dataset.room));
+    else if (rm.dataset.roomJoin) run('join', { room: Number(rm.dataset.roomJoin) });
+    else run('new');
+    return;
+  }
+
   const opBtn = ev.target.closest('[data-op]');
   if (opBtn && !opBtn.disabled) {
     run(opBtn.dataset.op);
@@ -1564,8 +1606,7 @@ function onPanelClick(ev) {
 export const openFrontier = () => open();
 export function setFrontierFab(onClick) { fab.onclick = onClick; return fab; }
 export function frontierBrief() {
-  const st = state?.status || 'none';
-  return { status: st === 'gameover' ? 'lobby' : st, n: state?.members?.length || 0 };
+  return brief(state?.rooms || []);
 }
 
 export function initFrontier(autoOpen = false, useMock = false) {
@@ -1575,8 +1616,8 @@ export function initFrontier(autoOpen = false, useMock = false) {
     setMockFrontierPush(applyState);
   } else {
     onFrontier({
-      push: applyState,
-      auth: () => { if (panel && !panel.hidden) run('state'); },
+      push: (v) => applyState(v),
+      auth: () => sendFrontier(panel.hidden ? 'state' : 'watch', { room: T.at }).then((v) => applyState(v)).catch(() => {}),      // 登入、重新連線：選單和「輪到你」都要最新的
       conn: (ok) => { wsDisconnected = !ok; updateConnBadge(); },
     });
   }

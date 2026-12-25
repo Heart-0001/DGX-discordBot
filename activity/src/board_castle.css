@@ -1,0 +1,133 @@
+/* 拼城記。px = 1280×720 上的大小 */
+.cs-wrap { height: 100%; display: grid; grid-template-columns: 244px minmax(0, 1fr) 280px; grid-template-rows: minmax(0, 1fr); gap: 12px; }
+.cs-left, .cs-side { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.cs-left { overflow: auto; }
+
+.cs-players { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cs-players li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; padding: 7px 10px 7px 12px; border-radius: 10px; background: var(--card); border-left: 7px solid var(--p); }
+.cs-players li.is-active { background: #4a4126; box-shadow: inset 0 0 0 2px var(--acc); }
+.cs-players .cs-name { grid-column: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 17px; }
+.cs-turn { grid-column: 2; grid-row: 1; justify-self: end; color: var(--dim); font-size: 14px; white-space: nowrap; }
+.is-active .cs-turn { color: var(--acc); font-weight: 700; }
+.cs-men { grid-column: 1; grid-row: 2; display: flex; }
+.cs-score { grid-column: 2; grid-row: 2; justify-self: end; font-size: 36px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.cs-few { display: none; }
+.cs-mi { flex: none; width: 22px; height: 22px; }
+.cs-mi.is-out { opacity: .18; }
+
+.cs-help { margin: auto 0 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .28); font-size: 14.5px; line-height: 1.35; }
+.cs-help dt { color: var(--acc); font-weight: 700; }
+.cs-help dd { margin: 0; color: var(--dim); }
+
+.cs-mid { position: relative; min-width: 0; min-height: 0; display: flex; }
+.cs-map { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; border-radius: 12px; background: #17130d; touch-action: none; user-select: none; cursor: grab; }
+.cs-map:active { cursor: grabbing; }
+.cs-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bd-panel .cs-map .cs-fit { position: absolute; top: 10px; right: 10px; min-height: 40px; padding: 4px 14px; font-size: 15px; background: rgba(29, 24, 17, .9); }
+.cs-news { display: none; }
+.cs-edge { fill: none; stroke: #00000040; stroke-width: 1; }
+.cs-free { cursor: pointer; }
+.cs-free rect { fill: rgba(169, 207, 94, .16); stroke: var(--acc); }
+.cs-free path { stroke: var(--acc); stroke-width: 7; stroke-linecap: round; fill: none; opacity: .75; }
+.cs-free:hover rect { fill: rgba(169, 207, 94, .4); }
+.cs-free.is-on rect { fill: rgba(169, 207, 94, .3); }
+.cs-last-bg { fill: none; stroke: #fff; pointer-events: none; }
+.cs-last { fill: none; pointer-events: none; }
+.cs-ghost { cursor: pointer; }
+.cs-shadow { fill: rgba(0, 0, 0, .45); }
+.cs-ring { fill: none; }
+.cs-float { opacity: .94; }
+.cs-man { pointer-events: none; }
+.cs-put { cursor: pointer; }
+.cs-put circle { fill: #fffaea; stroke: #2a1f10; stroke-width: 1.6; }
+.cs-put:hover circle { fill: var(--acc); }
+.cs-put.is-on circle { fill: #fff; stroke: #16110a; stroke-width: 3; }
+.cs-put text { fill: #2a1f10; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.cs-flash { opacity: 0; pointer-events: none; animation: cs-flash 3s linear both; }
+.cs-plus { stroke: #fff; paint-order: stroke; font-weight: 900; text-anchor: middle; dominant-baseline: central; pointer-events: none; animation: cs-rise 3s ease-out both; }
+.cs-drop { transform-origin: 50px 50px; animation: cs-drop .5s ease-out both; }
+@keyframes cs-flash { 0%, 30%, 60% { opacity: .6; } 15%, 45% { opacity: .15; } 100% { opacity: 0; } }
+@keyframes cs-rise { 0% { opacity: 0; transform: translateY(20px); } 10%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-55px); } }
+@keyframes cs-drop { from { transform: scale(1.3); opacity: .3; } }
+
+.cs-tip { margin: 0; display: grid; min-height: 58px; align-content: center; }
+.cs-tip b { display: flex; min-width: 0; font-size: 24px; line-height: 1.3; white-space: pre; }
+.cs-tip b span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cs-tip.is-mine b { color: var(--acc); }
+.cs-tip small { color: var(--dim); font-size: 15.5px; }
+.cs-card { display: grid; justify-items: center; gap: 4px; }
+.cs-card svg { width: 248px; aspect-ratio: 1; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .55); }
+.cs-card svg { cursor: pointer; }
+.cs-card small { color: var(--dim); font-size: 16px; }
+.cs-btns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bd-panel .cs-btns .bd-btn { min-height: 52px; font-size: 19px; }
+.cs-side .bd-log { flex: 1 1 0; min-height: 60px; }
+.cs-side .bd-tbar { flex: none; }
+
+.cs-opts { grid-template-columns: minmax(0, 1fr); }
+.cs-opt { display: flex; align-items: center; gap: 16px; }
+.cs-opt > b { flex: none; }
+
+/* 結算 */
+.cs-over { flex: 1; min-height: 0; display: grid; grid-template-columns: 500px minmax(0, 1fr); grid-template-rows: minmax(440px, 1fr); gap: 16px; }
+.cs-result { align-self: start; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cs-result li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 7px 14px; border-radius: 12px; background: var(--card); border-left: 7px solid var(--p); }
+.cs-result li.is-me { box-shadow: inset 0 0 0 2px var(--acc); }
+.cs-result .cs-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 19px; }
+.cs-result .cs-name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cs-result .cs-name em { flex: none; padding: 0 8px; border-radius: 6px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-style: normal; }
+.cs-result strong { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cs-result strong i { margin-left: 3px; font-size: 15px; font-style: normal; color: var(--dim); }
+.cs-result .is-win strong { color: var(--acc); }
+.cs-result dl { grid-column: 1 / -1; margin: 0; display: flex; justify-content: space-between; gap: 6px; font-size: 15px; }
+.cs-result dl div { display: flex; gap: 6px; white-space: nowrap; }
+.cs-result dt { color: var(--dim); }
+.cs-result dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cs-result .cs-end dd { color: var(--acc); }
+
+/* 規則頁的例子 */
+.cs-demo { margin: 0 0 14px; display: grid; gap: 6px; justify-items: start; }
+.cs-demo svg { width: calc(var(--w) * 120px); max-width: 100%; height: auto; border-radius: 8px; }
+.cs-demo figcaption { max-width: 34em; color: var(--dim); font-size: 16.5px; }
+.rl-page[data-theme="castle"] table td:first-child { white-space: nowrap; }
+
+@media (max-aspect-ratio: 1/1) {
+  .bd-panel[data-game="castle"] .bd-body { padding: 6px 8px 8px; }
+  .cs-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; }
+  .cs-left { overflow: visible; }
+  .cs-help, .cs-side .bd-log { display: none; }
+  .cs-players { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: 4px; }
+  .cs-players li { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 3px 2px 4px; border-left: 0; border-top: 5px solid var(--p); }
+  .cs-players .cs-name { grid-column: 1; max-width: 100%; font-size: 13px; }
+  .cs-score { grid-column: 1; grid-row: 2; justify-self: center; font-size: 26px; }
+  .cs-men, .cs-turn { display: none; }
+  .cs-few { grid-column: 1; grid-row: 3; display: flex; align-items: center; gap: 1px; font-size: 14px; color: var(--dim); }
+  .cs-few .cs-mi { width: 17px; height: 17px; }
+  .cs-news { display: block; position: absolute; left: 8px; right: 8px; bottom: 6px; margin: 0; padding: 3px 10px; border-radius: 8px; background: rgba(0, 0, 0, .72); font-size: 13.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+  .cs-news:empty { display: none; }
+  .cs-side { display: grid; grid-template-columns: max(166px, 164PX) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 4px 10px; align-content: start; }
+  .cs-side .bd-tbar { grid-column: 1 / -1; grid-row: 1; }
+  .cs-card { grid-column: 1; grid-row: 2 / 4; align-self: start; gap: 0; }
+  .cs-card svg { width: max(166px, 164PX); }
+  .cs-card small { font-size: 13.5px; }
+  .cs-tip { grid-column: 2; grid-row: 2; min-height: 52px; }
+  .cs-tip b { font-size: 21px; }
+  .cs-tip small { font-size: 14px; }
+  .cs-btns { grid-column: 2; grid-row: 3; align-self: end; margin-bottom: 17px; gap: 6px; }
+  .bd-panel .cs-btns .bd-btn { min-height: 46px; padding: 4px 8px; font-size: 17px; }
+  .bd-panel .cs-map .cs-fit { top: 6px; right: 6px; font-size: 14px; }
+
+  .cs-over { display: flex; flex-direction: column; flex: none; gap: 10px; }
+  .cs-result { align-self: stretch; gap: 6px; }
+  .cs-result li { padding: 5px 10px; }
+  .cs-result .cs-name { font-size: 16px; }
+  .cs-result strong { font-size: 26px; }
+  .cs-result dl { font-size: 13.5px; }
+  .cs-result dl div { gap: 3px; }
+  .cs-over .cs-map { flex: none; height: 380px; }
+  .cs-demo svg { width: calc(var(--w) * 108px); }
+  .rl-page[data-theme="castle"] table { font-size: 14.5px; }
+  .rl-page[data-theme="castle"] :is(th, td) { padding-inline: 5px; }
+  /* 小手機的 --u 會到 .8，小字要有下限 */
+  .cs-players .cs-name, .cs-few, .cs-news, .cs-card small, .cs-side .cs-tip small, .bd-panel .cs-map .cs-fit, .cs-result dl, .cs-result .cs-name em { font-size: max(13PX, 14px); }
+}

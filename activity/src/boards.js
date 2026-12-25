@@ -1,10 +1,13 @@
-// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。各款的畫面在 board_harbor.js、board_dusk.js、board_bigtwo.js、board_uno.js、board_riichi.js(日本麻將)、board_duel.js(象棋和西洋棋)。
+// 桌遊共用外殼：選單、大廳、倒數、大字提示、規則頁入口。各款的畫面在 board_<代號>.js(象棋和西洋棋共用 board_duel.js)。
 // 協定見 tools/BOARD_PROTOCOL.md。瀏覽器測試：tools/board_devserver.py。
 import { clock, sendBoard, onBoard } from './live.js';
 import { frontierBrief, openFrontier, setFrontierFab } from './frontier.js';
 import { closeRules, openRules } from './board_rules.js';
 import { harbor } from './board_harbor.js';
 import { dusk } from './board_dusk.js';
+import { castle } from './board_castle.js';
+import { island } from './board_island.js';
+import { rummy } from './board_rummy.js';
 import { bigtwo } from './board_bigtwo.js';
 import { uno } from './board_uno.js';
 import { riichi } from './board_riichi.js';
@@ -21,6 +24,9 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 const GAMES = {
   harbor: { ...harbor, name: '霧港議會', icon: '🏛️', players: '2–8 人', time: '30–60 分', tag: '選角色、蓋城市', art: 'hb', hero: '偷偷選一個角色，蓋出最值錢的城市' },
   dusk: { ...dusk, name: '暮影王庭', icon: '🌆', players: '5–10 人', time: '20–40 分', tag: '抓內鬼、組隊投票', art: 'dk', hero: '圓桌上有人在說謊，靠討論和投票找出來' },
+  castle: { ...castle, name: '拼城記', icon: '🏰', players: '2–5 人', time: '30–45 分', tag: '卡卡頌的玩法', art: 'cs', hero: '一人一張把地圖拼出來，派人佔城、佔路、佔草地' },
+  island: { ...island, name: '拓荒島', icon: '🏝️', players: '2–4 人', time: '40–70 分', tag: '卡坦島的玩法', art: 'il', hero: '擲骰子收資源，跟大家交易，先蓋到 10 分的人贏' },
+  rummy: { ...rummy, name: '拉密', icon: '🔢', players: '2–6 人', time: '一局 15 分', tag: '數字湊組、重排桌面', art: 'rk', hero: '湊順子、湊同號，把桌上的牌拆開重組，先出完的人贏' },
   bigtwo: { ...bigtwo, name: '大老二', icon: '🃏', players: '2–4 人', time: '一局 5 分', tag: '先把手牌出完', art: 'bt', hero: '三最小、二最大，先把 13 張出完的人贏' },
   uno: { ...uno, name: 'UNO', icon: '🎴', players: '2–10 人', time: '一局 5–10 分', tag: '對顏色、對數字', art: 'un', nobg: true, hero: '跟著顏色或數字出牌，剩一張記得喊 UNO' },
   riichi: { ...riichi, name: '日本麻將', icon: '🀄', players: '3–4 人', time: '15–30 分', tag: '三人、四人都能開', art: 'mj', hero: '搶著湊出一副好牌。三個人開三麻，四個人開四麻' },
@@ -244,7 +250,7 @@ function hubHtml() {
   const box = (key, G, room, logo) => {
     const st = briefText(room);
     return `<article class="hub-game" data-game="${key}"><button class="hub-open" data-open="${key}">${art(logo, G.icon, 'hub-logo')}
-      <span class="hub-t"><b>${G.name}</b><span>${G.tag}</span><small>${G.players}，${G.time}</small></span>${st ? `<em>${st}</em>` : ''}</button>
+      <span class="hub-t"><b>${G.name}</b><span>${G.tag}</span><small><i>${G.players}</i><i>${G.time}</i></small></span>${st ? `<em>${st}</em>` : ''}</button>
       <button class="hub-rules" data-hrules="${key}">📖 規則</button></article>`;
   };
   return `<div class="hub-box"><header><h2>桌遊</h2>${bellHtml('hub-bell', true)}<button class="hub-close" aria-label="關閉桌遊選單">✕</button></header>

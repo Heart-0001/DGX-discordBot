@@ -1,4 +1,4 @@
-// 桌遊「輪到你」的提示：短音效，Android 再加震動(iPhone 的網頁不能震動)。八款共用，boards.js 和 frontier.js 每次收到狀態就呼叫 turn()。
+// 桌遊「輪到你」的提示：短音效，Android 再加震動(iPhone 的網頁不能震動)。每款共用，boards.js 和 frontier.js 每次收到狀態就呼叫 turn()。
 // 什麼時候響：剛輪到我，而且我不在那款的畫面上、或已經 4 秒沒碰畫面(自己剛出完牌馬上又輪回來就不吵)；剩 10 秒又沒在碰畫面再提醒一次。
 const KEY = 'turn-alert';
 const LOOKING = 4000, HURRY = 10_000;

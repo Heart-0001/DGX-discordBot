@@ -1,4 +1,4 @@
-"""桌遊房間 Cog：霧港議會、暮影王庭、大老二、UNO、日本麻將、象棋、西洋棋共用。協定見 tools/BOARD_PROTOCOL.md。
+"""桌遊房間 Cog：除了荒野槍聲，每一款都用這個。協定見 tools/BOARD_PROTOCOL.md。
 
 每個語音頻道、每款遊戲可以同時開好幾桌(games/rooms.py)，走 cogs/act_live.py 的 WebSocket：
   上行 {type:'board', id, game, op, room, ...}；下行 {type:'board', id, ok, data|error}、{type:'board-push', game, data}
@@ -18,18 +18,21 @@ from discord.ext import commands
 
 from games.bigtwo import BigTwoGame
 from games.board_base import BOT_UID_MAX, BoardError, BoardGame
+from games.castle import CastleGame
 from games.duel import ChessGame, XiangqiGame
 from games.dusk import DuskGame
 from games.harbor import HarborGame
+from games.island import IslandGame
 from games.riichi import RiichiGame
 from games.rooms import Key, Rooms
+from games.rummy import RummyGame
 from games.uno import UnoGame
 
 log = logging.getLogger(__name__)
 
 DATA_FILE = os.path.join('data', 'boards.json')
 STATS_FILE = os.path.join('data', 'boards_stats.json')
-GAMES: dict[str, type[BoardGame]] = {g.KEY: g for g in (HarborGame, DuskGame, BigTwoGame, UnoGame, RiichiGame, XiangqiGame, ChessGame)}
+GAMES: dict[str, type[BoardGame]] = {g.KEY: g for g in (HarborGame, DuskGame, CastleGame, IslandGame, RummyGame, BigTwoGame, UnoGame, RiichiGame, XiangqiGame, ChessGame)}
 BOT_DELAY = 1.5
 BOT_FAST = 0.3            # 大家同時按的步驟(投票…)不用演；下棋本來就要想，也不用另外等
 EVENT_PAUSE = 2.2         # 有大字提示時，電腦多等一下讓人看完

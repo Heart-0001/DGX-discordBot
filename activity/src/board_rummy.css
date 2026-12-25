@@ -1,0 +1,146 @@
+/* ── 拉密 ── */
+
+/* 牌：--tw = 牌寬，其他尺寸都跟著它。規則頁也用同一套 */
+.rk-t { --ink-t: #222; box-sizing: border-box; flex: none; width: var(--tw, 52px); height: calc(var(--tw, 52px) * 1.36); margin: 0; padding: 0 0 calc(var(--tw, 52px) * .1); position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--tw, 52px) * .08); border: 0; border-radius: calc(var(--tw, 52px) * .14);
+  background: #f8f0da; box-shadow: inset 0 calc(var(--tw, 52px) * -.09) 0 #d5c49a, 0 calc(var(--tw, 52px) * .05) calc(var(--tw, 52px) * .1) rgba(0, 0, 0, .45); font-style: normal; line-height: 1; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rk-t.rk-c1 { --ink-t: #d3352b; } .rk-t.rk-c2 { --ink-t: #1f6fd1; } .rk-t.rk-c3 { --ink-t: #e07b12; }
+.rk-t b { color: var(--ink-t); font-family: var(--fat); font-size: calc(var(--tw, 52px) * .6); font-weight: 900; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+.rk-t u { flex: none; width: calc(var(--tw, 52px) * .24); height: calc(var(--tw, 52px) * .24); background: var(--ink-t); border-radius: 50%; text-decoration: none; }
+.rk-t.rk-c1 u { border-radius: 0; width: calc(var(--tw, 52px) * .3); height: calc(var(--tw, 52px) * .3); margin: calc(var(--tw, 52px) * -.03) 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.rk-t.rk-c2 u { border-radius: 0; width: calc(var(--tw, 52px) * .22); height: calc(var(--tw, 52px) * .22); }
+.rk-t.rk-c3 u { border-radius: 0; width: calc(var(--tw, 52px) * .3); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.rk-t svg { width: 82%; height: auto; }
+.bd-panel button.rk-t { cursor: pointer; }
+.bd-panel .rk-t.is-drag { touch-action: none; cursor: grab; }
+.rk-t.is-fresh::before { content: ''; position: absolute; top: calc(var(--tw, 52px) * .08); right: calc(var(--tw, 52px) * .08); width: calc(var(--tw, 52px) * .18); height: calc(var(--tw, 52px) * .18); border-radius: 50%; background: #e2a11d; box-shadow: 0 0 0 1.5px #7a5200; }
+.rk-felt .rk-t.is-mine::after { content: ''; position: absolute; left: 14%; right: 14%; bottom: calc(var(--tw, 52px) * .015); height: calc(var(--tw, 52px) * .09); border-radius: 2px; background: #1e9a55; }
+.rk-hand .rk-t.is-drew { box-shadow: inset 0 calc(var(--tw, 52px) * -.09) 0 #d5c49a, 0 0 0 3px var(--acc); }
+.rk-hand .rk-t.is-drew::before { content: '新'; position: absolute; top: -7px; right: -5px; z-index: 1; padding: 1px 4px; border-radius: 6px; background: var(--acc); color: var(--acc-ink); font-size: 14px; font-weight: 700; line-height: 1.2; }
+.bd-panel .rk-t.is-sel { outline: 3px solid #35c8ff; outline-offset: 1px; transform: translateY(-6px); background: #fffdf2; }
+.bd-panel .rk-t.is-lift { opacity: .28; }
+
+/* 版面：對手一排 / 桌面 + 牌堆紀錄 / 操作列 + 手牌 */
+.rk-wrap { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.rk-seats { flex: none; margin: 0; padding: 0; list-style: none; display: flex; justify-content: center; gap: 10px; }
+.rk-seat { flex: 1; min-width: 0; max-width: 300px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name n" "info n"; align-items: center; column-gap: 8px; padding: 6px 12px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line); }
+.rk-seat.is-active { background: var(--acc); color: var(--acc-ink); box-shadow: none; }
+.rk-name { grid-area: name; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rk-n { grid-area: n; font-size: 36px; line-height: 1; font-variant-numeric: tabular-nums; } .rk-n small { margin-left: 2px; font-size: 14px; font-weight: 400; }
+.rk-info { grid-area: info; display: flex; gap: 8px; align-items: center; min-width: 0; white-space: nowrap; font-size: 14px; }
+.rk-info em { flex: none; padding: 0 7px; border-radius: 5px; font-style: normal; border: 1px solid currentColor; opacity: .7; } .rk-info em.is-open { opacity: 1; font-weight: 700; }
+.rk-info small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.rk-mid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 172px; gap: 10px; }
+.rk-felt { min-height: 0; overflow: auto; border-radius: 16px; background: #511d2c url(board_art/rk_bg.webp) center / cover; box-shadow: inset 0 0 0 2px var(--line); overscroll-behavior: contain; }
+.rk-sets { min-height: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: flex-start; gap: calc(var(--tw) * .28) calc(var(--tw) * .26); padding: 10px 10px 14px; }
+.rk-set { position: relative; display: flex; gap: 2px; padding: calc(var(--tw) * .1); border-radius: calc(var(--tw) * .2); background: rgba(0, 0, 0, .28); outline: 2px solid transparent; outline-offset: -1px; }
+.rk-set.is-bad { background: rgba(255, 112, 67, .24); outline: 2px dashed #ff9166; }
+.rk-set.is-lock { opacity: .48; }
+.rk-set.is-target { outline: 2px dashed #9fe3ff; cursor: pointer; }
+.rk-flag { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); z-index: 2; padding: 0 7px; border-radius: 8px; background: #ff9166; color: #2e0c00; font-size: 14px; font-weight: 700; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.bd-panel .rk-new { box-sizing: border-box; min-width: calc(var(--tw) * 2.4); height: calc(var(--tw) * 1.56); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 8px; border: 2px dashed rgba(255, 240, 225, .28); border-radius: calc(var(--tw) * .2); background: none; color: rgba(255, 240, 225, .6); font-size: 20px; line-height: 1.1; }
+.bd-panel .rk-new small { font-size: 14px; white-space: nowrap; }
+.bd-panel .rk-new.is-on { border-color: #9fe3ff; color: #fff; background: rgba(80, 190, 240, .18); }
+.bd-panel .rk-set.is-drop, .bd-panel .rk-new.is-drop, .bd-panel .rk-hand.is-drop { outline: 3px solid #35c8ff; background-color: rgba(53, 200, 255, .22); opacity: 1; }
+/* 桌上滿到要捲的時候，右邊留一條空的給手指滑(牌本身是拿來拖的) */
+@media (pointer: coarse) { .rk-felt.is-over .rk-sets { padding-right: 36px; } }
+.rk-empty { align-self: center; margin: 0; color: var(--dim); font-size: 20px; }
+
+.rk-side { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.bd-panel .rk-deck { flex: none; position: relative; height: 92px; padding: 0; border: 0; border-radius: 12px; background: var(--card); display: flex; align-items: center; justify-content: center; gap: 14px; }
+.bd-panel .rk-deck:disabled { cursor: default; }
+.bd-panel .rk-deck[data-act] { box-shadow: inset 0 0 0 2px var(--acc); }
+.rk-deck i, .rk-fly { width: 44px; height: 58px; border-radius: 7px; background: #f2e8cd; box-shadow: inset 0 -5px 0 #cfbd91, 0 2px 4px rgba(0, 0, 0, .5); }
+.rk-deck i + i { margin-left: -54px; transform: translate(4px, -4px); } .rk-deck i + i + i { transform: translate(8px, -8px); }
+.rk-deck span { display: grid; font-size: 15px; line-height: 1.15; } .rk-deck span b { font-size: 32px; font-variant-numeric: tabular-nums; }
+.rk-side .bd-log { flex: 1; } .rk-side .bd-log li { font-size: 14px; } .rk-side .bd-log li:first-child { font-size: 15.5px; }
+
+.rk-me { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.rk-bar { min-height: 50px; display: flex; align-items: center; gap: 12px; }
+.rk-tip { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: 17px; }
+.rk-tip b { font-size: 22px; } .rk-tip.is-no, .rk-tip .is-no { color: #ffbd9f; } .rk-wait { font-size: 20px; }
+.rk-wrap.is-mine .rk-tip:not(.is-no):not(.is-sel) b { color: var(--acc); }
+.rk-tip.is-sel { flex-wrap: nowrap; gap: 8px; } .rk-tip.is-sel b { font-size: 19px; white-space: nowrap; } .rk-tip.is-sel span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 15px; }
+.rk-sort { flex: none; display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
+.bd-panel .rk-sort button { min-height: 44px; padding: 0 12px; border: 0; background: var(--card); font-size: 16px; font-weight: 700; }
+.bd-panel .rk-sort button[aria-pressed="true"] { background: var(--line); box-shadow: inset 0 -3px 0 var(--acc); }
+.rk-go { flex: none; display: flex; gap: 10px; }
+.bd-panel .rk-go .bd-btn.is-wait { opacity: .55; }
+.bd-panel .rk-go .rk-done { min-width: 132px; font-size: 20px; }
+.rk-hand { container-type: inline-size; border-radius: 14px; background: rgba(0, 0, 0, .3); outline: 3px solid transparent; outline-offset: -3px; }
+.rk-wrap.is-mine .rk-hand { background: rgba(243, 207, 146, .14); box-shadow: inset 0 0 0 2px rgba(243, 207, 146, .55); }
+.rk-tiles { --g: 4px; --tw: min(60px, (100cqw - 20px - (var(--cols) - 1) * var(--g)) / var(--cols)); box-sizing: content-box; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 7px var(--g); max-width: calc(var(--cols) * var(--tw) + (var(--cols) - 1) * var(--g) + 1PX); min-height: 170px; margin: 0 auto; padding: 8px 0; }
+.rk-tiles p { flex: 1; margin: 0; text-align: center; white-space: nowrap; color: var(--dim); }
+.rk-wrap[data-watch] .rk-bar { min-height: 32px; }
+
+.bd-panel > .rk-ghost { position: fixed; left: 0; top: 0; z-index: 20; display: flex; gap: 2px; pointer-events: none; filter: drop-shadow(0 10px 10px rgba(0, 0, 0, .5)); }
+.bd-panel > .rk-fly { position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none; }
+.bd-panel.is-dragging { cursor: grabbing; }
+
+.rk-opts { grid-template-columns: minmax(0, 1fr); }
+
+/* 結算 */
+.rk-result { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.rk-result li { display: grid; grid-template-columns: 270px minmax(0, 1fr) 130px; align-items: center; gap: 20px; padding: 12px 20px; border-radius: 14px; background: var(--card); }
+.rk-result li.is-me { background: #4a2130; box-shadow: inset 6px 0 0 var(--ink); }
+.rk-result li.is-win { box-shadow: inset 0 0 0 2.5px var(--acc); }
+.rk-who { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); } .rk-who b { display: flex; min-width: 0; font-size: 21px; white-space: nowrap; }
+.rk-who b i { flex: none; margin-right: 6px; font-style: normal; } .rk-who b span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rk-who em { flex: none; font-style: normal; }
+.rk-who small, .rk-pts small { color: var(--dim); font-size: 16px; }
+.rk-left { --tw: 44px; display: flex; flex-wrap: wrap; gap: 4px; }
+.rk-pts { display: grid; justify-items: end; } .rk-pts strong { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; } .is-win .rk-pts strong { color: var(--acc); }
+.rk-result:is([data-n="5"], [data-n="6"]) { gap: 6px; } .rk-result:is([data-n="5"], [data-n="6"]) li { padding-block: 6px; } .rk-result:is([data-n="5"], [data-n="6"]) .rk-left { --tw: 34px; }
+
+/* 規則頁的圖例 */
+.rk-ex, .rk-ex-row, .rk-step { --tw: 40px; }
+.rk-ex { display: grid; gap: 12px; margin-bottom: 16px; }
+.rk-ex > div { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: center; gap: 20px; padding: 12px 16px; border-radius: 14px; background: var(--card); }
+.rk-ex > div > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.rk-ex > .is-bad { box-shadow: inset 0 0 0 2px #ff9166; }
+.rl-body .rk-ex p { margin: 0; font-size: 17.5px; line-height: 1.6; }
+.rk-ex-set { display: inline-flex; gap: 2px; padding: 4px; border-radius: 8px; background: rgba(0, 0, 0, .35); }
+.rk-ex-row { margin-bottom: 12px; }
+.rk-step { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.rk-step > b { flex: none; width: 96px; color: var(--dim); font-size: 16px; }
+.rk-step > div { display: flex; flex-wrap: wrap; gap: 12px; }
+
+@media (max-aspect-ratio: 1/1) {
+  .rk-wrap { gap: 6px; }
+  .rk-seats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .rk-seat { max-width: none; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "name name" "n info"; padding: 4px 6px; column-gap: 4px; }
+  .rk-name { font-size: 14px; } .rk-n { font-size: 24px; } .rk-n small { font-size: 13px; }
+  .rk-info { justify-content: flex-end; font-size: 13px; gap: 5px; } .rk-info em { padding: 0; border: 0; } .rk-info small { display: none; }
+  .rk-seats:is([data-n="1"], [data-n="2"]) .rk-info small { display: block; font-size: 13px; }
+  .rk-seats[data-n="5"] .rk-n small { display: none; } .rk-seats[data-n="5"] .rk-seat { padding-inline: 4px; }
+  .rk-mid { grid-template-columns: minmax(0, 1fr); min-height: 120px; }
+  .rk-side { display: none; }
+  .rk-felt { border-radius: 12px; }
+  .rk-sets { padding: 8px 4px 12px; gap: calc(var(--tw) * .32) calc(var(--tw) * .24); }
+  .rk-set { gap: 1px; }
+  .rk-flag { font-size: 13px; }
+  .bd-panel .rk-new small { font-size: 13px; }
+  /* 提示和排序在手牌上面，出牌的按鈕放最下面拇指按得到的地方 */
+  .rk-me { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 4px; align-items: center; }
+  .rk-bar { display: contents; }
+  .rk-me > .bd-tbar, .rk-hand, .rk-go { grid-column: 1 / -1; }
+  .rk-me > .bd-tbar { order: 0; }
+  .rk-bar > .rk-tip { order: 1; min-height: 46px; padding: 0 6px; font-size: 14px; align-content: center; column-gap: 8px; }
+  .rk-bar > .rk-sort { order: 2; margin-right: 6px; } .bd-panel .rk-sort button { min-height: 42px; padding: 0 8px; font-size: 14px; }
+  .rk-tip b { font-size: 17px; } .rk-wait { font-size: 16px; }
+  .rk-bar > .rk-tip.is-sel { grid-column: 1 / -1; gap: 4px; } .rk-tip.is-sel ~ .rk-sort { display: none; } .rk-tip.is-sel b { font-size: 16px; } .rk-tip.is-sel span { display: none; } .bd-panel .rk-tip.is-sel .bd-btn { min-height: 46px; padding: 4px 10px; font-size: 15px; } .bd-panel .rk-tip.is-sel .bd-pri { margin-left: auto; }
+  .rk-hand { order: 3; }
+  .rk-tiles { --g: 3px; --cols: var(--pcols) !important; --tw: min(48px, (100cqw - 10px - (var(--cols) - 1) * var(--g)) / var(--cols)); gap: 6px var(--g); min-height: 134px; padding: 7px 0; }
+  .rk-hand:not([data-rows="0"], [data-rows="1"], [data-rows="2"]) .rk-t { height: calc(var(--tw) * 1.2); gap: 1px; }
+  .rk-go { order: 4; gap: 6px; padding: 0 6px; } .rk-go:empty { display: none; }
+  .bd-panel .rk-go .bd-btn { flex: 1; min-width: 0; min-height: 50px; padding: 4px; font-size: 17px; } .bd-panel .rk-go .rk-done { flex: 1.5; min-width: 0; font-size: 19px; }
+  .rk-result li, .rk-result[data-n] li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 10px 12px; }
+  .rk-result .rk-pts { grid-area: 1 / 2; } .rk-result .rk-left { grid-column: 1 / -1; --tw: 30px; } .rk-who b { font-size: 18px; } .rk-who small, .rk-pts small { font-size: 14px; } .rk-pts strong { font-size: 24px; }
+  .rk-ex, .rk-ex-row, .rk-step { --tw: 34px; }
+  .rk-ex > div { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; } .rl-body .rk-ex p { font-size: 15.5px; }
+  .rk-step { flex-direction: column; align-items: flex-start; gap: 4px; } .rk-step > b { width: auto; }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 700PX) {      /* 短手機：手牌壓扁一點，桌面才看得到 */
+  .rk-hand:not([data-rows="0"], [data-rows="1"], [data-rows="2"]) .rk-t { height: calc(var(--tw) * 1.08); gap: 0; }
+  .rk-hand .rk-t b { font-size: calc(var(--tw) * .54); }
+  .rk-hand .rk-tiles { gap: 4px var(--g); min-height: 0; padding: 5px 0; }
+  .bd-panel .rk-go .bd-btn { min-height: 46px; }
+}

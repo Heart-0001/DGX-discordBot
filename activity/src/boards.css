@@ -30,6 +30,15 @@
 .bd-panel[data-game="riichi"], .rl-page[data-theme="riichi"], .hub-game[data-game="riichi"] {
   --ink: #f3efe4; --dim: #a9b8cc; --bg: #1a2c47; --card: #142339; --line: #3b5273; --acc: #f2a24a; --acc-ink: #2b1602;
 }
+.bd-panel[data-game="castle"], .rl-page[data-theme="castle"], .hub-game[data-game="castle"] {
+  --ink: #f5efe0; --dim: #bfb295; --bg: #1d1811; --card: #2c251a; --line: #55482f; --acc: #a9cf5e; --acc-ink: #18220a;
+}
+.bd-panel[data-game="island"], .rl-page[data-theme="island"], .hub-game[data-game="island"] {
+  --ink: #eef7f5; --dim: #a3c3c6; --bg: #0b3540; --card: #0f2a34; --line: #2f5f6b; --acc: #ffa35c; --acc-ink: #2b1200;
+}
+.bd-panel[data-game="rummy"], .rl-page[data-theme="rummy"], .hub-game[data-game="rummy"] {
+  --ink: #fbf1e6; --dim: #d0aeb0; --bg: #38141f; --card: #2a0f18; --line: #6a3543; --acc: #f3cf92; --acc-ink: #2e1408; --display: var(--fat);
+}
 .hub[hidden], .bd-panel[hidden], .rl-page[hidden], .bd-panel [hidden] { display: none !important; }
 html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important; }
 .hub button, .bd-panel button, .fr-bd button, .rl-page button { font: inherit; color: inherit; cursor: pointer; }
@@ -51,18 +60,18 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .hub-bell { margin: 0 14px 0 auto; min-height: 46px; padding: 0 20px; border: 0; border-radius: 23px; background: rgba(255, 255, 255, .1); font-size: 17px; }
 .turn-bell i { font-style: normal; } .hub-bell i { margin-right: 8px; }
 .hub-close, .rl-close { width: 46px; height: 46px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .1); font-size: 20px; }
-.hub-shelf { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-.hub-game { box-sizing: border-box; width: calc((100% - 42px) / 4); display: flex; flex-direction: column; border-radius: 14px; background: var(--card); color: var(--ink); overflow: hidden; }
+.hub-shelf { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.hub-game { box-sizing: border-box; width: calc((100% - 60.5px) / 6); display: flex; flex-direction: column; border-radius: 14px; background: var(--card); color: var(--ink); overflow: hidden; }
 .hub-open { flex: 1; display: flex; flex-direction: column; padding: 0; border: 0; background: none; text-align: left; }
-.hub-logo { width: 100%; aspect-ratio: 1.95; }
+.hub-logo { width: 100%; aspect-ratio: 1.38; }
 .hub-logo img { transition: transform .25s; }
 .hub-open:hover .hub-logo img { transform: scale(1.05); }
-.hub-t { display: grid; gap: 2px; padding: 10px 16px 11px; }
+.hub-t { display: grid; gap: 1px; padding: 9px 12px 10px; }
 .hub-t b { font-family: var(--display); font-size: 26px; line-height: 1.2; color: var(--acc); }
-.hub-t > span { font-size: 17px; }
-.hub-t small { color: var(--dim); font-size: 14.5px; }
+.hub-t > span { font-size: 16.5px; }
+.hub-t small { color: var(--dim); font-size: 14.5px; } .hub-t i { display: block; font-style: normal; }
 .hub-open { position: relative; } .hub-open em { position: absolute; left: 10px; top: 10px; padding: 2px 11px; border-radius: 8px; background: var(--acc); color: var(--acc-ink); font-style: normal; font-size: 15.5px; font-weight: 700; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
-.hub-rules { min-height: 42px; border: 0; border-top: 1px solid var(--line); background: none; }
+.hub-rules { min-height: 40px; border: 0; border-top: 1px solid var(--line); background: none; }
 .hub-rules:hover { background: rgba(255, 255, 255, .08); }
 
 /* ── 房間列表(rooms.js) ── */
@@ -125,7 +134,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .bd-peek { position: absolute; top: 20px; right: 22px; min-height: 42px; padding: 4px 16px; border: 1.5px solid var(--line); border-radius: 10px; background: transparent; }
 .bd-panel .bd-back { position: absolute; bottom: calc(22px + var(--sab)); left: 50%; transform: translateX(-50%); z-index: 7; box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-size: 21px; min-height: 58px; }
 .bd-away { position: fixed; left: 50%; bottom: calc(24px + var(--sab)); transform: translateX(-50%); z-index: 7; display: flex; gap: 18px; align-items: center; padding: 16px 24px; border: 2px solid var(--acc); border-radius: 14px; background: var(--card); font-size: 19px; }
-.bd-away p { margin: 0; }
+.bd-away { box-sizing: border-box; width: max-content; max-width: 94%; } .bd-away p { margin: 0; } .bd-away .bd-btn { flex: none; }
 
 /* 點牌放大看 */
 .bd-look { position: absolute; inset: 0 0 296px; z-index: 5; display: grid; place-items: center; pointer-events: none; }
@@ -697,8 +706,8 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 /* ── 規則頁 ── */
 .rl-page { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; padding: var(--sat) var(--sar) 0 var(--sal); background: var(--bg); }
 .rl-head { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 18px; border-bottom: 1px solid var(--line); }
-.rl-games { display: flex; gap: 6px; overflow-x: auto; }
-.rl-games button { display: flex; align-items: center; gap: 7px; padding: 9px 18px; border: 0; border-radius: 10px; background: none; white-space: nowrap; color: var(--dim); font-size: 18px; }
+.rl-games { display: flex; gap: 2px; overflow-x: auto; }
+.rl-games button { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border: 0; border-radius: 10px; background: none; white-space: nowrap; color: var(--dim); font-size: 16.5px; }
 .rl-games button[aria-current] { background: var(--card); color: var(--acc); font-weight: 700; }
 .rl-close { flex: none; }
 .rl-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1120px; width: 100%; margin: 0 auto; }
@@ -753,7 +762,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
   .hub-game { width: 100%; flex-direction: row; }
   .hub-open { flex-direction: row; align-items: center; }
   .hub-logo { width: 92px; aspect-ratio: 1; flex: none; } .hub-open em { left: 3px; top: 4px; padding: 1px 6px; font-size: 13px; }
-  .hub-t { gap: 0; padding: 8px 12px; } .hub-t b { font-size: 22px; } .hub-t > span { font-size: 15.5px; } .hub-t small { font-size: 13.5px; }
+  .hub-t { gap: 0; padding: 8px 12px; } .hub-t b { font-size: 22px; } .hub-t > span { font-size: 15.5px; } .hub-t small { font-size: 13.5px; } .hub-t i { display: inline; } .hub-t i + i::before { content: '，'; }
   .hub-rules { flex: none; width: 74px; border-top: 0; border-left: 1px solid var(--line); }
   .bd-head { gap: 2px; padding: 0 12px; }
   .bd-sub, .bd-head .turn-bell { display: none; }

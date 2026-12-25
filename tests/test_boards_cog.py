@@ -58,7 +58,7 @@ def test_lobby_flow(cog):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5), ('riichi', 4), ('riichi', 3)])
+@pytest.mark.parametrize('game,n', [('harbor', 3), ('dusk', 7), ('bigtwo', 4), ('uno', 5), ('riichi', 4), ('riichi', 3), ('castle', 3), ('island', 4), ('rummy', 3)])
 def test_full_game_with_away_human_and_reload(cog, game, n):
     """真人不動 → 逾時兩次後電腦代打 → 打完計入戰績；中途重開 bot 能接著打。"""
     async def go():

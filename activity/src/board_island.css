@@ -1,0 +1,320 @@
+/* ── 拓荒島(il-) ── */
+.il-ri { width: 1em; height: 1em; flex: none; vertical-align: -.14em; }
+.il-wrap { height: 100%; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr) 318px; grid-template-rows: minmax(0, 1fr) auto; gap: 8px 12px; }
+.il-left { grid-area: 1 / 1 / 3 / 2; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: auto; }
+.il-board { grid-area: 1 / 2; position: relative; min-width: 0; min-height: 0; }
+.il-board .il-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.il-side { grid-area: 1 / 3 / 3 / 4; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.il-hand { grid-area: 2 / 2; min-width: 0; display: flex; gap: 14px; justify-content: center; align-items: stretch; }
+
+/* 棋盤 */
+.il-map { user-select: none; }
+.il-sand { fill: #dcc58f; }
+.il-t-wood { fill: #2f5d3a; } .il-t-brick { fill: #b0553c; } .il-t-sheep { fill: #a9cf6e; } .il-t-wheat { fill: #dfae40; } .il-t-ore { fill: #7d8590; } .il-t-desert { fill: #e3cfa0; }
+.il-shade { fill: rgba(12, 14, 18, .46); }
+.il-chip .il-disc { fill: #fbf3dc; stroke: #5b4a2a; stroke-width: .035PX; }
+.il-chip text { font: 800 .44PX var(--fat); text-anchor: middle; fill: #23201a; }
+.il-chip circle:not(.il-disc) { fill: #23201a; }
+.il-chip.is-red text, .il-chip.is-red circle:not(.il-disc) { fill: #c02418; }
+.il-robber > path:first-child { fill: #24262b; stroke: #fff; stroke-width: .045PX; stroke-linejoin: round; }
+.il-eyes { stroke: #fff; stroke-width: .05PX; stroke-linecap: round; }
+.il-pier { fill: none; stroke: #c89a62; stroke-width: .09PX; stroke-dasharray: .13PX .05PX; }
+.il-port circle { fill: #f3e6c4; stroke: #6d4f27; stroke-width: .045PX; }
+.il-port text { font: 800 .29PX var(--fat); text-anchor: middle; fill: #2b1d08; }
+.il-port text.is-any { font-size: .36PX; }
+.il-hot { fill: rgba(255, 244, 120, .48); stroke: #fff04a; stroke-width: .18PX; animation: il-hot 2.6s ease both; }
+.il-hot.is-no { fill: none; stroke: #ff6a5a; }
+@keyframes il-hot { 0%, 30%, 60% { opacity: 1; } 15%, 45% { opacity: .35; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.il-new { animation: il-drop .45s cubic-bezier(.2, 1.6, .4, 1) both; transform-box: fill-box; transform-origin: center; }
+@keyframes il-drop { from { transform: scale(2.2); opacity: 0; } }
+.il-hit { cursor: pointer; }
+.il-still { pointer-events: none; }
+.il-area { fill: transparent; }
+.il-hit-road .il-mark { fill: none; stroke: #fff; stroke-width: .17PX; stroke-linecap: round; stroke-dasharray: .12PX .14PX; filter: drop-shadow(0 0 .05PX #000); }
+.il-hit-spot .il-mark { fill: rgba(255, 255, 255, .92); stroke: #14222a; stroke-width: .06PX; animation: il-blink 1.1s ease-in-out infinite alternate; }
+.il-hit-spot.is-city .il-mark { fill: none; stroke: #fff; stroke-width: .09PX; }
+.il-hit-hex path { fill: rgba(255, 255, 255, .06); stroke: #fff; stroke-width: .07PX; stroke-dasharray: .16PX .1PX; }
+.il-hit-spot.is-on .il-mark, .il-hit-road.is-on .il-mark { opacity: 0; animation: none; }
+@keyframes il-blink { to { opacity: .55; } }
+@media (hover: hover) {
+  .il-hit-road:hover .il-mark { stroke: var(--acc); stroke-dasharray: none; }
+  .il-hit-spot:hover .il-mark { fill: var(--acc); stroke: #14222a; opacity: 1; animation: none; }
+  .il-hit-hex:hover path { fill: rgba(255, 163, 92, .35); }
+}
+.il-ghost { pointer-events: none; opacity: .88; }
+.il-ghost:not(.is-road) path { stroke: #fff; stroke-width: .09PX; stroke-dasharray: .12PX .07PX; animation: il-bob .6s ease-in-out infinite alternate; }
+.il-ghost.is-road { opacity: 1; animation: il-blink .7s ease-in-out infinite alternate; }
+@keyframes il-bob { from { transform: translateY(-.1PX) scale(1.2); } to { transform: scale(1.2); } }
+
+/* 玩家 */
+.il-players { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.il-pl { min-width: 0; display: grid; gap: 5px; padding: 8px 10px 8px 12px; border-radius: 12px; background: var(--card); box-shadow: inset 6px 0 0 var(--s); border: 2px solid transparent; }
+.il-pl.is-turn { border-color: var(--acc); background: #1c4350; }
+.il-pl-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.il-pl-h .il-pc { flex: none; width: 28px; height: 26px; }
+.il-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
+.il-pl strong { flex: none; font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums; }
+.il-pl strong small { margin-left: 2px; font-size: 14px; font-weight: 400; color: var(--dim); }
+.il-stats { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; }
+.il-stats span { display: grid; line-height: 1.2; border-radius: 7px; }
+.il-stats small { font-size: 14px; color: var(--dim); }
+.il-stats b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.il-stats .is-own { background: #f2d27a; color: #2b1c00; } .il-stats .is-own small { color: #5b4612; }
+.il-stats .is-warn b { color: #ff8a75; }
+.il-tags { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; }
+.il-tags:empty { display: none; }
+.il-tags i, .il-say { padding: 0 8px; border-radius: 6px; font-size: 14px; font-style: normal; font-weight: 700; line-height: 22px; white-space: nowrap; }
+.il-tags i { background: #f2d27a; color: #2b1c00; }
+.il-say { background: rgba(255, 255, 255, .14); }
+.il-say.is-turn { background: var(--acc); color: var(--acc-ink); }
+.il-say.is-yes { background: #3f9d5a; color: #fff; }
+.il-say.is-no { background: #8d3d37; color: #fff; }
+
+.il-bank { padding: 8px 10px; border-radius: 12px; background: rgba(0, 0, 0, .28); }
+.il-bank > small { display: block; font-size: 14px; color: var(--dim); }
+.il-bank div { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; align-items: center; font-size: 22px; }
+.il-bank span { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.il-bank b { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+/* 右欄：骰子、紀錄、現在能做的事 */
+.il-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.il-dice { flex: none; display: flex; align-items: center; gap: 10px; }
+.il-die { width: 66px; height: 66px; }
+.il-die rect { fill: #fbf6e9; stroke: #241f17; stroke-width: 2px; }
+.il-die circle { fill: #23201a; }
+.il-die.is-roll { animation: il-roll .7s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes il-roll { 0% { transform: rotate(-300deg) scale(.5) translateY(-14px); } 70% { transform: rotate(14deg) scale(1.1); } 100% { transform: none; } }
+.il-dice.is-old .il-die, .il-dice.is-old b { opacity: .45; }
+.il-dice b { margin-left: auto; min-width: 62px; font-size: 48px; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.il-dice b.is-red { color: #ff7d66; }
+.il-stole { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px; border-radius: 9px; background: #6d2f2c; font-size: 16px; font-weight: 700; }
+.il-stole span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.il-stole .il-ri { font-size: 24px; }
+.il-log { flex: 1; min-height: 0; }
+.il-act { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 10px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); }
+.il-act.is-active { border-color: var(--acc); }
+.il-act .bd-tbar { margin: 0; }
+.il-tip { margin: 0; display: grid; text-align: center; line-height: 1.35; overflow-wrap: anywhere; }
+.il-tip b { font-size: 21px; }
+.il-tip span { font-size: 15px; color: var(--dim); }
+.il-tip span em { display: inline-flex; align-items: center; gap: 3px; margin: 0 6px; font-style: normal; font-weight: 700; color: var(--ink); font-size: 19px; }
+.il-why { margin: 0; text-align: center; font-size: 17px; font-weight: 700; color: #ffb29c; }
+.il-note { margin: 0; text-align: center; color: var(--dim); font-size: 15px; }
+.il-main { display: grid; gap: 8px; }
+.bd-panel .il-act .bd-big, .bd-panel .il-act .il-big { min-height: 66px; font-size: 24px; }
+.il-yn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bd-panel .il-act .il-yn .bd-btn { min-height: 54px; font-size: 20px; }
+.bd-panel .il-yn .bd-btn.is-on { border-color: #e07a6a; }
+.il-builds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bd-panel .il-build { display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 6px 2px; border: 2px solid var(--line); border-radius: 11px; background: #17404c; }
+.bd-panel .il-build b { font-size: 18px; line-height: 1.25; }
+.il-build span { display: flex; justify-content: center; gap: 1px; font-size: 21px; min-height: 22px; }
+.il-build small { font-size: 14px; color: var(--dim); }
+.bd-panel .il-build.is-off { background: transparent; opacity: .45; }
+.bd-panel .il-build.is-on { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+.bd-panel .il-build.is-on small { color: var(--acc-ink); }
+@media (hover: hover) { .bd-panel .il-build:hover { border-color: var(--acc); } }
+
+/* 出價 */
+.il-deal { display: grid; gap: 6px; }
+.il-deal > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 6px; padding: 5px 8px; border-radius: 10px; background: rgba(0, 0, 0, .3); }
+.il-deal small { font-size: 15px; color: var(--dim); }
+.il-deal p { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.il-amt { display: flex; align-items: center; gap: 3px; }
+.il-amt .il-ri { font-size: 30px; }
+.il-amt b { font-size: 24px; }
+.il-amt small { display: none; }
+.il-said { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.il-said li { display: flex; align-items: center; gap: 8px; min-height: 42px; padding-left: 10px; box-shadow: inset 5px 0 0 var(--s); }
+.il-said b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+.il-said span { flex: none; color: var(--dim); font-size: 15px; }
+.bd-panel .il-said .bd-btn { flex: none; min-height: 40px; min-width: 86px; }
+
+/* 手牌 */
+.il-res, .il-devs { display: flex; gap: 7px; min-width: 0; }
+.il-res { flex: 0 1 auto; }
+.il-card { position: relative; flex: 0 1 78px; min-width: 0; width: 78px; height: 104px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 11px; border: 2px solid rgba(0, 0, 0, .45); background: var(--c); color: #fff; }
+.il-c0 { --c: #2f6b41; } .il-c1 { --c: #9d4430; } .il-c2 { --c: #6a9440; } .il-c3 { --c: #a8760f; } .il-c4 { --c: #56657a; }
+.il-card .il-ri { width: 44px; height: 44px; padding: 3px; border-radius: 50%; background: #fdf7e6; }
+.il-card b { font-size: 30px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.il-card span { font-size: 14px; font-weight: 700; }
+.il-card.is-zero { opacity: .42; }
+.il-card em { position: absolute; top: -8px; right: -6px; padding: 0 6px; border-radius: 6px; background: #fbf3dc; color: #2b1d08; font-size: 14px; font-style: normal; font-weight: 800; white-space: nowrap; }
+.il-devs { flex: 0 1 auto; align-items: stretch; }
+.il-devs > p { margin: 0; align-self: center; color: var(--dim); font-size: 15px; }
+.bd-panel .il-dev { position: relative; flex: 0 1 70px; min-width: 0; width: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px; border: 2px solid var(--line); border-radius: 11px; background: #efe3c2; color: #2b1d08; }
+.il-dev .bd-art { width: 100%; border-radius: 7px; background: #c9b585; }
+.il-dev b { font-size: 14px; white-space: nowrap; }
+.il-dev i { position: absolute; top: -8px; right: -6px; padding: 0 6px; border-radius: 9px; background: #23201a; color: #fff; font-size: 14px; font-style: normal; font-weight: 800; }
+.il-dev em { position: absolute; inset: auto 2px 24px; border-radius: 5px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 13px; font-style: normal; }
+.bd-panel .il-dev.is-can { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc); }
+.il-dev.is-new { filter: saturate(.5); }
+.bd-panel .il-devbtn { display: none; }
+.il-hand.is-watch .il-bank { min-width: 420px; }
+
+/* 視窗 */
+.il-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.bd-modal:has(.il-steps) { gap: 10px; }
+.il-step { position: relative; display: grid; gap: 4px; justify-items: stretch; text-align: center; }
+.bd-panel .il-plus { display: flex; flex-direction: column; align-items: center; padding: 8px 2px 4px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); }
+.il-plus .il-ri { width: 50px; height: 50px; }
+.il-plus b { font-size: 30px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.il-step.is-on .il-plus { border-color: var(--acc); background: #1d4754; }
+.bd-panel .il-plus:disabled { cursor: default; }
+.bd-panel .il-step.is-on .il-plus:disabled { opacity: 1; }
+.bd-panel .il-step:not(.is-on) .il-plus:disabled { opacity: .45; }
+.bd-panel .il-minus { min-height: 36px; border: 2px solid var(--line); border-radius: 10px; background: transparent; font-size: 24px; line-height: 1; }
+.bd-panel .il-minus:disabled { opacity: .25; cursor: default; }
+.il-step small { font-size: 14px; color: var(--dim); }
+.il-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.bd-panel .il-foot .bd-btn { min-width: 150px; min-height: 52px; font-size: 19px; }
+.il-victims { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.bd-panel .il-victims .bd-btn { display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 14px 8px; }
+.il-victims .il-pc { width: 64px; height: 58px; }
+.il-victims b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; }
+.il-victims span { font-size: 15px; color: var(--dim); font-weight: 400; }
+.il-look { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: center; max-width: 620px; }
+.il-look > .bd-art { border-radius: 12px; }
+.il-look > div { display: grid; gap: 10px; }
+.il-devlist { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.il-devlist .il-dev { min-height: 104px; width: 96px !important; }
+.bd-panel .il-mono { display: grid; justify-items: center; gap: 4px; padding: 10px 2px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); }
+.il-mono .il-ri { width: 54px; height: 54px; }
+.bd-panel .il-mono.is-on { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+
+/* 飛過去的資源、跳字 */
+.il-fx { position: fixed !important; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.il-fly { position: absolute; left: 0; top: 0; font-size: 44px; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .7)); }
+.il-pop { position: absolute; display: flex; gap: 10px; align-items: center; padding: 4px 14px; border-radius: 10px; background: #fbf3dc; color: #23201a; font-size: 21px; font-weight: 800; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
+.il-pop span { display: flex; align-items: center; gap: 3px; }
+.il-pop .il-ri { font-size: 30px; }
+.il-pop.is-bad { background: #a5302f; color: #fff; }
+
+/* 大廳 */
+.il-opts { grid-template-columns: minmax(0, 1fr); }
+.il-opt { display: flex; align-items: center; gap: 16px; }
+.il-opt > b { flex: none; }
+
+/* 結算 */
+.il-end { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.il-score { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-variant-numeric: tabular-nums; }
+.il-score th:first-child { width: 34%; }
+.il-score thead th { padding: 4px; font-size: 15px; font-weight: 600; color: var(--dim); }
+.il-score tbody tr { background: var(--card); border-bottom: 4px solid var(--bg); }
+.il-score tr.is-me { background: #1f4d5c; box-shadow: inset 5px 0 0 var(--acc); }
+.il-score th span { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-width: 0; text-align: left; font-size: 19px; }
+.il-score th b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.il-score .il-pc { flex: none; width: 30px; height: 28px; }
+.il-score td { padding: 6px 2px; line-height: 1.2; }
+.il-score td b { display: block; font-size: 22px; }
+.il-score td small { font-size: 14px; color: var(--dim); }
+.il-score .il-total { font-size: 34px; font-weight: 800; color: var(--acc); }
+.il-end-low { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.il-rolls { margin: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--card); }
+.il-rolls figcaption { font-size: 17px; font-weight: 700; }
+.il-rolls > div { flex: 1; min-height: 190px; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 5px; }
+.il-rolls span { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.il-rolls i { width: 100%; height: calc(var(--h) * 70%); min-height: 2px; border-radius: 4px 4px 0 0; background: #6fb7c4; }
+.il-rolls .is-seven i { background: #e0705c; }
+.il-rolls b { font-size: 14px; } .il-rolls small { font-size: 15px; color: var(--dim); }
+.il-final { min-height: 380px; position: relative; }
+.il-final .il-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ── 手機直向 ── */
+@media (max-aspect-ratio: 1/1) {
+  .il-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .bd-panel[data-game="island"] .bd-body { padding: 6px 8px 8px; }
+  .il-left { flex: none; overflow: visible; }
+  .il-left > .il-bank { display: none; }
+  .il-players { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .il-pl { gap: 2px; padding: 4px 6px 4px 10px; box-shadow: inset 4px 0 0 var(--s); border-radius: 9px; }
+  .il-pl-h { gap: 5px; }
+  .il-pl-h .il-pc { width: 18px; height: 17px; }
+  .il-name { font-size: 15px; }
+  .il-pl strong { font-size: 22px; }
+  .il-pl strong small { display: none; }
+  .il-stats small { font-size: 13px; }
+  .il-stats span { display: flex; justify-content: center; align-items: baseline; gap: 2px; }
+  .il-stats b { font-size: 15px; }
+  .il-stats small { display: inline-block; width: 1em; overflow: hidden; white-space: nowrap; }
+  .il-tags { display: none; }
+  .il-board { flex: 1; min-height: 210px; margin: 0 -8px; }
+  .il-side { display: contents; }
+  .il-top { flex: none; order: 1; flex-direction: row; align-items: center; gap: 8px; height: 40px; }
+  .il-die { width: 36px; height: 36px; }
+  .il-dice { gap: 5px; }
+  .il-dice b { margin: 0; min-width: 34px; font-size: 27px; }
+  .il-stole { order: 2; flex: 1; min-width: 0; font-size: 14px; padding: 4px 8px; }
+  .il-log { flex: 1; min-width: 0; height: 100%; overflow: hidden; }
+  .il-log ol { overflow: hidden; }
+  .il-log li { display: none; }
+  .il-log li:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 0; font-size: 13.5px; line-height: 1.4; }
+  .il-stole + .il-log { display: none; }
+  .il-hand { order: 2; flex: none; gap: 5px; }
+  .il-res { flex: 1; gap: 5px; }
+  .il-card { flex: 1; width: auto; height: 64px; display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; justify-content: center; align-content: center; column-gap: 3px; border-radius: 9px; }
+  .il-card .il-ri { width: 28px; height: 28px; padding: 2px; }
+  .il-card b { font-size: 24px; }
+  .il-card span { grid-column: 1 / -1; font-size: 13px; text-align: center; line-height: 1.2; }
+  .il-card em { font-size: 13px; top: -7px; right: -3px; padding: 0 4px; }
+  .il-devs { display: none; }
+  .bd-panel .il-devbtn { flex: none; width: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 2px solid var(--line); border-radius: 9px; background: #efe3c2; color: #2b1d08; }
+  .bd-panel .il-devbtn.is-can { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc); }
+  .bd-panel .il-devbtn:disabled { opacity: .45; }
+  .il-devbtn b { font-size: 22px; line-height: 1.2; } .il-devbtn span { font-size: 13px; font-weight: 700; }
+  .il-hand.is-watch .il-bank { min-width: 0; flex: 1; }
+  .il-act { order: 3; position: relative; min-height: 150px; box-sizing: border-box; align-content: center; gap: 6px; padding: 12px 8px 7px; }
+  .il-act .bd-tbar { position: absolute; top: 4px; left: 10px; right: 10px; }
+  .il-tip { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; }
+  .il-tip b { font-size: 18px; }
+  .il-tip span { font-size: 13.5px; }
+  .bd-panel .il-act .il-big { min-height: 60px; font-size: 22px; }
+  .bd-panel .il-act .il-yn .bd-btn, .bd-panel .il-act .bd-btn { min-height: 46px; font-size: 18px; }
+  .il-main:has(> :nth-child(2)) { grid-template-columns: 1.6fr 1fr; }
+  .il-builds { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .bd-panel .il-build { padding: 3px 0; gap: 0; }
+  .bd-panel .il-build b { font-size: 15px; }
+  .il-build span { font-size: 16px; min-height: 17px; }
+  .il-build small { font-size: 13px; }
+  .il-deal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .il-deal > div { grid-template-columns: minmax(0, 1fr); gap: 0; justify-items: center; }
+  .il-deal small { font-size: 13px; }
+  .il-amt .il-ri { font-size: 24px; } .il-amt b { font-size: 19px; }
+  .il-said { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .il-said li { gap: 5px; padding-left: 8px; }
+  .il-said b { font-size: 15px; }
+  .bd-panel .il-said .bd-btn { min-width: 60px; padding: 0 10px; }
+  .il-pop { font-size: 17px; padding: 3px 9px; } .il-pop .il-ri { font-size: 23px; } .il-fly { font-size: 32px; }
+  .il-steps { gap: 4px; }
+  .il-plus .il-ri { width: 40px; height: 40px; }
+  .il-plus b { font-size: 24px; }
+  .il-step small { font-size: 13px; line-height: 1.25; }
+  .il-mono .il-ri { width: 40px; height: 40px; }
+  .bd-panel[data-game="island"] .bd-modal { padding: 14px 12px 16px; gap: 10px; }
+  .bd-panel[data-game="island"] .bd-modal h3 { font-size: 26px; }
+  .bd-panel .il-foot .bd-btn { min-width: 0; flex: 1; font-size: 17px; }
+  .il-look { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
+  .il-end-low { grid-template-columns: minmax(0, 1fr); }
+  .il-score thead th { font-size: 13px; padding: 2px 0; }
+  .il-score th:first-child { width: 0; }
+  .il-score thead th:first-child { display: none; }
+  .il-score, .il-score tbody, .il-score thead { display: block; }
+  .il-score tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center; }
+  .il-score tbody th { grid-column: 1 / -1; width: auto !important; padding-top: 5px; }
+  .il-score td b { font-size: 19px; } .il-score td small { display: none; }
+  .il-score .il-total { font-size: 27px; }
+  .il-final { min-height: 340px; }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 700PX) {
+  .il-stats { display: none; }
+  .il-board { min-height: 170px; }
+  .il-top { height: 30px; margin-top: -36px; align-self: flex-start; pointer-events: none; }
+  .il-top .il-log, .il-top .il-stole { display: none; }
+  .il-die { width: 28px; height: 28px; }
+  .il-card { height: 52px; grid-template-rows: auto; }
+  .il-card span { display: none; }
+  .il-act { min-height: 124px; gap: 4px; }
+  .il-build small { display: none; }
+  .bd-panel .il-act .il-yn .bd-btn { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) { .il-hot, .il-new, .il-die.is-roll, .il-ghost path, .il-hit-spot .il-mark { animation: none !important; } .il-hot { opacity: .8; } }

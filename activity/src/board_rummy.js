@@ -1,5 +1,6 @@
 // 拉密的牌桌。合不合法最後由後端(games/rummy.py)決定；這裡照搬 read() 只是為了排牌時即時提示。
-// 出牌全部在本機排：ui.draft = 排到一半的桌面(每組一個編號清單)、ui.sel = 選起來的牌，換步驟(含時間到)就清掉。
+// 出牌全部在本機排：ui.draft = 排到一半的桌面(每組一個編號清單)、ui.good = 這回合最後一次「可以出」的桌面(還原用)，換步驟(含時間到)就清掉。
+// ui.keepSel = 選起來的牌。memo = 備忘區：還在自己手上、先湊好放著的牌，只有自己看得到，隨時能動，換人出牌也留著。
 import { act, esc, render, signed, timeBar, ui } from './boards.js';
 import { calm } from './cards.js';
 import { JOKER, color, num, read, tileHtml, tileName } from './board_rules_rummy.js';
@@ -12,15 +13,19 @@ let drag = null;
 let spots = new Map();                                      // 牌 → 上次畫在哪(相對於桌面)，電腦搬牌時從那裡滑過去
 let shown = null;                                           // 正在演的那一步；剛演完的那一手不用再飛一次
 let get = () => null;
+let memo = { room: 0, seq: 0, sets: [] };
 
 const who = (g, seat) => (seat === g.me ? '你' : esc(g.players[seat].name));
 const myTurn = (g) => !!g.pending?.mine && !g.show;           // show = 電腦(含代打)正在一張一張排
 const tableIds = (g) => g.table.map((s) => s.map((f) => f[0]));
 const handIds = (g) => g.hand.map((f) => f[0]);
 const draft = (g) => g.show?.table || ui.draft || tableIds(g);
-const sel = () => ui.sel || [];
+/** 選起來的牌：手上的隨時能選，桌上的只有自己的回合 */
+const sel = (g) => (ui.keepSel || []).filter((t) => handIds(g).includes(t) || (myTurn(g) && draft(g).some((s) => s.includes(t))));
+const canPlan = (g) => g.me !== null && !!g.pending;
 const shape = (sets) => JSON.stringify(sets.map((s) => [...s].sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]));
-const dirty = (g) => !!ui.draft && shape(ui.draft) !== shape(tableIds(g));
+const same = (a, b) => shape(a) === shape(b);
+const dirty = (g) => !!ui.draft && !same(ui.draft, tableIds(g));
 const byNum = (a, b) => (a >= JOKER) - (b >= JOKER) || num(a) - num(b) || color(a) - color(b) || a - b;
 
 /** 放進一組之後排到對的位置。原本的順序能成立就保留(鬼牌代替誰不亂跳) */
@@ -66,17 +71,65 @@ function judge(g) {
 
 const locked = (g, set) => !g.opened && set.some((t) => g.table.some((s) => s.some((f) => f[0] === t)));
 
+function setDraft(g, sets) {
+  ui.draft = sets;
+  if (judge(g).ok) ui.good = sets;
+}
+
+/** 按「還原」會回到哪：上次可以出的樣子；已經是那樣(或還沒排出過能出的)就回到回合開始 */
+const undoTo = (g) => (ui.good && !(ui.draft && same(ui.draft, ui.good)) ? ui.good : null);
+
+/** 備忘區只留還在手上的牌；換桌、開新的一局就清空 */
+function syncMemo(g, v) {
+  if (g.me === null) return;
+  if (memo.room !== v.room || g.step_seq < memo.seq) memo = { room: v.room, sets: [] };
+  memo.seq = g.step_seq;
+  const own = new Set(handIds(g));
+  memo.sets = memo.sets.map((s) => s.filter((t) => own.has(t))).filter((s) => s.length);
+}
+
+/** 備忘區現在看得到的：放上桌的先不顯示，收回來時會回到原本那一組 */
+const memoShown = (g) => {
+  const onTable = new Set(draft(g).flat());
+  return memo.sets.map((s) => s.filter((t) => !onTable.has(t)));
+};
+const unmemo = (set) => { memo.sets = memo.sets.map((s) => s.filter((t) => !set.has(t))).filter((s) => s.length); };
+
+/** 把幾張牌放進備忘區 to = 第幾組 | 'new' */
+function stash(g, ids, to, atStart = false) {
+  const before = new Set(tableIds(g).flat());
+  const set = new Set(ids);
+  delete ui.why;
+  delete ui.keepSel;
+  if (ids.some((t) => before.has(t))) { ui.why = '桌上原本的牌不能拿下來'; return render(); }
+  if (draft(g).some((s) => s.some((t) => set.has(t)))) setDraft(g, draft(g).flatMap((s) => (s.some((t) => set.has(t)) ? remove(s, set) : [s])));
+  const target = memo.sets[to];
+  memo.sets = memo.sets.map((s) => (s === target ? arrange(s.filter((t) => !set.has(t)), ids, atStart) : s.filter((t) => !set.has(t)))).filter((s) => s.length);
+  if (!target) memo.sets.push(arrange([], ids));
+  return render();
+}
+
+/** 放回手牌：從備忘區拿掉，這回合放上桌的也收回來 */
+function toHand(g, ids) {
+  if (draft(g).some((s) => s.some((t) => ids.includes(t)))) { move(g, ids, 'hand'); return; }
+  unmemo(new Set(ids));
+  delete ui.why;
+  delete ui.keepSel;
+  render();
+}
+
 /** 把幾張牌搬到 to = 第幾組 | 'new' | 'hand' */
 function move(g, ids, to, atStart = false) {
   let sets = draft(g);
   const before = new Set(tableIds(g).flat());
   delete ui.why;
-  delete ui.sel;
+  delete ui.keepSel;
   const target = typeof to === 'number' ? sets[to] : null;
   if (to === 'hand' && ids.some((t) => before.has(t))) ui.why = '桌上原本的牌不能收回手上';
   else if ((target && locked(g, target)) || sets.some((s) => locked(g, s) && s.some((t) => ids.includes(t)))) ui.why = '破冰之前不能動桌上原本的牌';
   if (ui.why) return render();
   const set = new Set(ids);
+  if (to === 'hand') unmemo(set);
   if (target && ids.every((t) => target.includes(t))) {      // 同一組裡換位置(調鬼牌)
     const rest = target.filter((t) => !set.has(t));
     sets = sets.map((s) => (s === target ? arrange(rest, ids, atStart) : s));
@@ -87,7 +140,7 @@ function move(g, ids, to, atStart = false) {
     });
     if (to === 'new') sets.push(arrange([], ids));
   }
-  ui.draft = sets;
+  setDraft(g, sets);
   return render();
 }
 
@@ -108,7 +161,7 @@ function seatsHtml(g, v) {
 
 function setsHtml(g, j) {
   const fresh = new Set(g.fresh);
-  const picked = new Set(sel());
+  const picked = new Set(sel(g));
   const mine = myTurn(g);
   const sets = j.sets.map((s, i) => {
     const lock = mine && locked(g, s);
@@ -131,38 +184,65 @@ function sortHand(ids) {
   return [...ids].sort((a, b) => color(a) - color(b) || (a < JOKER ? copy.get(a) - copy.get(b) : 0) || num(a) - num(b) || a - b);
 }
 
-function handHtml(g, j) {
+/** 自己還剩幾張、手上幾分(沒出完要扣的)、這桌累計。放上桌的先扣掉，備忘區的還算手上 */
+function selfHtml(g, j, v) {
   const onTable = new Set(j.sets.flat());
-  const ids = sortHand(handIds(g).filter((t) => !onTable.has(t)));
-  const picked = new Set(sel());
-  const mine = myTurn(g);
+  const left = handIds(g).filter((t) => !onTable.has(t));
+  const total = v.members.find((m) => m.uid === g.players[g.me].uid)?.total ?? 0;
+  return `<p class="rk-self"><strong>${left.length}<small>張</small></strong><span>手上 ${left.reduce((n, t) => n + (t >= JOKER ? 30 : num(t)), 0)} 分</span><span>累計 ${signed(total)}</span></p>`;
+}
+
+function handHtml(g, j, v) {
+  const away = new Set([...j.sets, ...memo.sets].flat());
+  const ids = sortHand(handIds(g).filter((t) => !away.has(t)));
+  const picked = new Set(sel(g));
   const n = ids.length;
   const wide = n <= 16 ? Math.max(n, 1) : Math.max(16, Math.ceil(n / 2));       // 橫的：兩排
   const tall = n <= 24 ? 8 : n <= 36 ? 9 : 10;                                  // 手機：一排 8–10 張
   const tiles = ids.map((t) => {
-    const cls = `${t === g.drew ? 'is-drew' : ''}${picked.has(t) ? ' is-sel' : ''}${mine ? ' is-drag' : ''}`.trim();
-    return tileHtml(t, mine ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}${t === g.drew ? '，剛抽到' : ''}"` } : { cls, attr: `data-t="${t}" aria-label="${tileName(t)}"` });
+    const cls = `${t === g.drew ? 'is-drew' : ''}${picked.has(t) ? ' is-sel' : ''}${canPlan(g) ? ' is-drag' : ''}`.trim();
+    return tileHtml(t, canPlan(g) ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}${t === g.drew ? '，剛抽到' : ''}"` } : { cls, attr: `data-t="${t}" aria-label="${tileName(t)}"` });
   }).join('');
-  return `<div class="rk-hand" data-rows="${Math.ceil(n / tall)}"><div class="rk-tiles" style="--cols:${wide};--pcols:${tall}">${tiles || '<p>手牌都放上桌了</p>'}</div></div>`;
+  return `<div class="rk-hand" data-rows="${Math.ceil(n / tall)}">${selfHtml(g, j, v)}<div class="rk-tiles" style="--cols:${wide};--pcols:${tall}">${tiles || `<p>${memoShown(g).some((s) => s.length) ? '手牌都在備忘區' : '手牌都放上桌了'}</p>`}</div></div>`;
+}
+
+/** 牌桌和手牌中間的備忘區：先把想到的牌湊好放著 */
+function memoHtml(g) {
+  const picked = new Set(sel(g));
+  const on = canPlan(g);
+  const sets = memoShown(g).map((s, i) => {
+    if (!s.length) return '';
+    const ok = !!read(s);
+    const target = picked.size && !s.every((t) => picked.has(t));
+    const tiles = s.map((t) => {
+      const cls = `${picked.has(t) ? 'is-sel ' : ''}${on ? 'is-drag' : ''}`.trim();
+      return tileHtml(t, on ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}，在備忘區"` } : { cls, attr: `data-t="${t}" aria-label="${tileName(t)}"` });
+    }).join('');
+    return `<div class="rk-mset${ok ? ' is-ok' : ''}${target ? ' is-target' : ''}" data-m="${i}" data-act="mgroup" data-any>${tiles}${ok && myTurn(g) ? `<button class="rk-play" data-act="play" data-m="${i}" data-k="m${i}">上桌</button>` : ''}</div>`;
+  }).join('');
+  return `<div class="rk-memo${sets ? '' : ' is-empty'}${picked.size ? ' is-on' : ''}" data-act="memo" data-any role="group" aria-label="備忘區"><b>備忘區</b>${sets || '<p>想到可以出的牌，先拖來這裡放著</p>'}</div>`;
 }
 
 function tipHtml(g, j) {
   if (ui.why) return `<p class="rk-tip is-no"><b>${ui.why}</b></p>`;
+  const picked = sel(g);
+  if (picked.length) {
+    const before = new Set(tableIds(g).flat());
+    const own = picked.every((t) => !before.has(t));
+    const at = [...draft(g), ...memo.sets].flat();
+    const memoed = memoShown(g).some((s) => picked.every((t) => s.includes(t)));
+    return `<div class="rk-tip is-sel"><b>選了 ${picked.length} 張</b>${myTurn(g) ? '<button class="bd-btn bd-pri" data-act="new" data-any data-k="new2"><i>放成</i>新的一組</button>' : ''}
+      ${own && !memoed ? '<button class="bd-btn" data-act="memo" data-any data-k="memo2"><i>放</i>備忘區</button>' : ''}
+      ${own && picked.some((t) => at.includes(t)) ? '<button class="bd-btn" data-act="back" data-any data-k="back">放回手上</button>' : ''}<button class="bd-btn bd-quiet" data-act="unsel" data-any data-k="unsel">取消</button>${myTurn(g) ? '<span>或點桌上的一組</span>' : ''}</div>`;
+  }
   if (!myTurn(g)) {
     const cur = g.players[g.pending.seats[0]];
     const next = g.me !== null && (cur.seat + 1) % g.players.length === g.me;
     if (g.show) return `<p class="rk-tip"><span class="rk-wait">${cur.seat === g.me ? '電腦正在替你排牌' : `${esc(cur.name)} 正在排牌`}</span></p>`;
     return `<p class="rk-tip"><span class="rk-wait">等 ${esc(cur.name)} 出牌${next ? '，下一個就是你' : ''}</span>${g.me !== null && !g.opened ? `<span>你還沒破冰(${OPEN} 分)</span>` : ''}</p>`;
   }
-  const picked = sel();
-  if (picked.length) {
-    const before = new Set(tableIds(g).flat());
-    const back = picked.every((t) => !before.has(t)) && draft(g).some((s) => s.some((t) => picked.includes(t)));
-    return `<div class="rk-tip is-sel"><b>選了 ${picked.length} 張</b><button class="bd-btn bd-pri" data-act="new" data-any data-k="new2">放成新的一組</button>
-      ${back ? '<button class="bd-btn" data-act="back" data-any data-k="back">放回手上</button>' : ''}<button class="bd-btn bd-quiet" data-act="unsel" data-any data-k="unsel">取消</button><span>或點桌上的一組</span></div>`;
-  }
   const head = !g.opened ? `第一次出牌 ${j.points} / ${OPEN} 分` : '輪到你';
-  if (j.why) return `<p class="rk-tip is-no"><b>${head}</b><span>${j.why}</span></p>`;
+  if (j.why) return `<p class="rk-tip is-no"><b>${head}</b><span>${j.why}</span>${undoTo(g) ? '<span>按「還原」回到能出的樣子</span>' : ''}</p>`;
   const text = j.ok ? `放了 ${j.used.length} 張，按「出好了」` : g.opened ? '出牌、重排桌面，或抽一張' : '只能用手牌湊新的組';
   return `<p class="rk-tip"><b>${head}</b><span>${text}</span></p>`;
 }
@@ -173,7 +253,7 @@ function barHtml(g, j) {
   let go = '';
   if (myTurn(g)) {
     const d = dirty(g);
-    go = `<button class="bd-btn" data-act="reset" data-k="reset"${ui.draft ? '' : ' disabled'}>還原</button>
+    go = `<button class="bd-btn rk-undo" data-act="reset" data-k="reset"${d || undoTo(g) ? '' : ' disabled'}>${d && ui.good && !undoTo(g) ? '全部收回' : '還原'}</button>
       <button class="bd-btn${d ? ' is-wait' : j.ok ? '' : ' bd-pri'}" data-act="draw" data-k="draw">${g.left ? '抽一張' : '不出'}</button>
       <button class="bd-btn rk-done${j.ok ? ' bd-pri' : ''}" data-act="done" data-k="done"${j.ok ? '' : ' disabled'}>出好了</button>`;
   }
@@ -187,6 +267,19 @@ function sideHtml(g) {
 }
 
 // ── 桌上的牌縮到放得下 ──
+function fitMemo(panel) {
+  const box = panel.querySelector('.rk-memo');
+  if (!box?.clientWidth) return;
+  const phone = matchMedia('(max-aspect-ratio: 1/1)').matches;
+  box.classList.remove('is-wrap');
+  const min = phone ? 26 : 32;
+  for (let s = phone ? 34 : 44; s >= min; s -= 2) {
+    box.style.setProperty('--tw', `calc(${s} * var(--u))`);
+    if (box.scrollWidth <= box.clientWidth + 1) return;
+  }
+  box.classList.add('is-wrap');
+}
+
 function fit(panel) {
   const box = panel.querySelector('.rk-felt');
   const list = panel.querySelector('.rk-sets');
@@ -245,7 +338,7 @@ function slide(panel, g) {
     if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
   }
   const o = list.getBoundingClientRect();
-  const now = new Map([...panel.querySelectorAll('.rk-felt [data-t], .rk-hand [data-t]')].map((el) => {
+  const now = new Map([...panel.querySelectorAll('.rk-felt [data-t], .rk-memo [data-t], .rk-hand [data-t]')].map((el) => {
     const [x, y] = mid(el);
     return [Number(el.dataset.t), [x - o.left, y - o.top, el]];
   }));
@@ -264,12 +357,23 @@ function slide(panel, g) {
 }
 
 // ── 拖曳 ──
-/** 放開的位置算哪裡：第幾組 | 'new' | 'hand' | null。貼著某一組旁邊放也算那一組 */
-function dropAt(panel, x, y) {
+/** 放開的位置算哪裡：第幾組 | 'new' | 'hand' | 'memo'(at = 備忘區第幾組) | null。貼著某一組旁邊放也算那一組 */
+function dropAt(panel, x, y, mine) {
   const hit = document.elementFromPoint(x, y);
   if (!hit) return null;
   if (hit.closest('.rk-hand')) return { to: 'hand', el: hit.closest('.rk-hand') };
+  const box = hit.closest('.rk-memo');
+  if (box) {
+    const near = hit.closest('.rk-mset') || [...box.querySelectorAll('.rk-mset')].find((s) => {
+      const r = s.getBoundingClientRect();
+      return y >= r.top && y <= r.bottom && Math.max(r.left - x, x - r.right) < r.height * 0.2;
+    });
+    if (!near) return { to: 'memo', at: 'new', el: box };
+    const r = near.getBoundingClientRect();
+    return { to: 'memo', at: Number(near.dataset.m), el: near, start: x < r.left + r.width / 2 };
+  }
   if (!hit.closest('.rk-felt')) return null;
+  if (!mine) return { to: 'wait' };
   let set = hit.closest('.rk-set');
   if (!set && !hit.closest('.rk-new')) {
     let best = felt * 0.5;
@@ -317,7 +421,7 @@ function onMove(ev) {
   const lift = ev.pointerType === 'mouse' ? 0 : drag.ghost.offsetHeight * 0.9;       // 手指會蓋住牌，往上抬
   drag.at = [ev.clientX, ev.clientY - lift];
   drag.ghost.style.transform = `translate(${drag.at[0]}px, ${drag.at[1]}px) translate(-50%, -50%)`;
-  const drop = dropAt(drag.panel, ...drag.at);
+  const drop = dropAt(drag.panel, ...drag.at, drag.mine);
   for (const el of drag.panel.querySelectorAll('.is-drop')) el.classList.remove('is-drop');
   drop?.el?.classList.add('is-drop');
 }
@@ -334,21 +438,25 @@ function edgeScroll() {
 
 function onUp(ev) {
   if (!drag || ev.pointerId !== drag.id) return;
-  const { panel, ids, seq, ghost, at } = drag;
+  const { panel, ids, seq, ghost, at, mine } = drag;
   const g = get();
-  const drop = ghost && ev.type === 'pointerup' ? dropAt(panel, ...at) : null;
+  const drop = ghost && ev.type === 'pointerup' ? dropAt(panel, ...at, mine) : null;
   endDrag();
   if (!ghost) return;
   panel.dataset.dragged = '1';                              // 放開後瀏覽器還會補一個 click，擋掉
   setTimeout(() => { delete panel.dataset.dragged; }, 50);
-  if (!drop || !g || g.step_seq !== seq || !myTurn(g)) return;
-  const onTable = new Set(draft(g).flat());
-  if (drop.to === 'hand' && !ids.some((t) => onTable.has(t))) return;
-  move(g, ids, drop.to, drop.start);
+  if (!drop || !g || !canPlan(g)) return;
+  const own = new Set(handIds(g));                          // 拖到一半換人出牌：桌面不一樣了，只有手上的牌還能在手牌和備忘區之間搬
+  if (g.step_seq !== seq && !(ids.every((t) => own.has(t)) && ['hand', 'memo'].includes(drop.to))) return;
+  if (drop.to === 'memo') stash(g, ids, drop.at, drop.start);
+  else if (drop.to === 'hand') { if ([...draft(g), ...memo.sets].some((s) => s.some((t) => ids.includes(t)))) toHand(g, ids); }
+  else if (drop.to === 'wait') { ui.why = '還沒輪到你，可以先放在備忘區'; render(); }
+  else if (myTurn(g)) move(g, ids, drop.to, drop.start);
 }
 
 export const rummy = {
   opened() { done = null; felt = 60; spots = new Map(); shown = null; },
+  step(g) { ui.keepSel = sel(g).filter((t) => handIds(g).includes(t)); },
   sub: (g) => (!g.pending ? '' : g.pending.mine ? '輪到你' : `輪到 ${g.players[g.pending.seats[0]].name}`),
 
   init(panel, getG) {
@@ -357,9 +465,9 @@ export const rummy = {
       endDrag();
       const el = ev.target.closest('.rk-t.is-drag');
       const g = getG();
-      if (panel.dataset.game !== 'rummy' || !el || !g || !myTurn(g) || ev.button > 0) return;
+      if (panel.dataset.game !== 'rummy' || !el || !g || !canPlan(g) || ev.button > 0) return;
       const t = Number(el.dataset.t);
-      drag = { panel, el, id: ev.pointerId, x: ev.clientX, y: ev.clientY, seq: g.step_seq, ids: sel().includes(t) ? [...sel()] : [t] };
+      drag = { panel, el, id: ev.pointerId, x: ev.clientX, y: ev.clientY, seq: g.step_seq, mine: myTurn(g), ids: sel(g).includes(t) ? sel(g) : [t] };
     });
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -375,16 +483,18 @@ export const rummy = {
   },
 
   table(g, v) {
+    syncMemo(g, v);
     const j = judge(g);
     return `<div class="rk-wrap${myTurn(g) ? ' is-mine' : ''}"${g.me === null ? ' data-watch' : ''}>${seatsHtml(g, v)}
       <div class="rk-mid"><div class="rk-felt" data-scroll="felt"><div class="rk-sets" style="--tw:calc(${felt} * var(--u))">${setsHtml(g, j)}</div></div>${sideHtml(g)}</div>
-      <div class="rk-me">${timeBar(v)}${barHtml(g, j)}${g.me === null ? '' : handHtml(g, j)}</div></div>`;
+      <div class="rk-me">${timeBar(v)}${barHtml(g, j)}${g.me === null ? '' : memoHtml(g) + handHtml(g, j, v)}</div></div>`;
   },
 
   modal: () => '',
 
   after(panel, g) {
     endDrag();
+    fitMemo(panel);
     fit(panel);
     const last = g.acts.at(-1)?.id || 0;
     if (done !== null && last > done && last - done < 4 && panel.clientWidth) for (const a of g.acts) if (a.id > done && !(a.do === 'play' && shown)) animate(panel, g, a);
@@ -395,10 +505,33 @@ export const rummy = {
 
   click(d, g) {
     if (d.act === 'sort') { sortBy = d.by; render(); return; }
-    if (!myTurn(g)) return;
+    if (!canPlan(g)) return;
     const t = Number(d.t);
-    const picked = sel();
+    const m = Number(d.m);
+    const picked = sel(g);
     delete ui.why;
+    switch (d.act) {                                        // 這幾個不是自己的回合也能按
+      case 'memo':
+        if (picked.length) stash(g, picked, 'new');
+        else { ui.why = '先點手上的牌，或直接拖過來'; render(); }
+        return;
+      case 'mgroup':
+        if (picked.length) stash(g, picked, m);
+        else { ui.keepSel = memoShown(g)[m] || []; render(); }
+        return;
+      case 'back': toHand(g, picked); return;
+      case 'unsel': delete ui.keepSel; render(); return;
+      case 'tile': {
+        const at = memoShown(g).findIndex((s) => s.includes(t));
+        if (at >= 0 && picked.length && !picked.some((x) => memo.sets[at].includes(x))) { stash(g, picked, at); return; }
+        if (at < 0 && myTurn(g)) break;
+        ui.keepSel = picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t];
+        render();
+        return;
+      }
+      default:
+    }
+    if (!myTurn(g)) return;
     switch (d.act) {
       case 'tile': {
         const sets = draft(g);
@@ -406,7 +539,7 @@ export const rummy = {
         // 手上已經選了別處的牌，又點桌上某一組：放進去
         if (at >= 0 && picked.length && !picked.some((x) => sets[at].includes(x))) { move(g, picked, at); return; }
         if (at >= 0 && locked(g, sets[at])) ui.why = '破冰之前不能動桌上原本的牌';
-        else ui.sel = picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t];
+        else ui.keepSel = picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t];
         render();
         break;
       }
@@ -415,13 +548,18 @@ export const rummy = {
         if (picked.length) move(g, picked, 'new');
         else { ui.why = '先點要放的牌，或直接把牌拖過來'; render(); }
         break;
-      case 'back': move(g, picked, 'hand'); break;
-      case 'unsel': delete ui.sel; render(); break;
-      case 'reset': delete ui.draft; delete ui.sel; render(); break;
-      case 'draw':
-        if (dirty(g)) { ui.why = '桌面排到一半了，先按「還原」才能抽牌'; render(); } else act({ draw: true });
+      case 'play': if (memoShown(g)[m]?.length) move(g, memoShown(g)[m], 'new'); break;
+      case 'reset': {
+        const to = undoTo(g);
+        if (to) ui.draft = to; else delete ui.draft;
+        delete ui.keepSel;
+        render();
         break;
-      case 'done': if (judge(g).ok) { delete ui.sel; act({ table: draft(g) }); } break;
+      }
+      case 'draw':
+        if (dirty(g)) { ui.why = `要抽牌先按${!ui.good ? '「還原」' : undoTo(g) ? '「還原」再按「全部收回」' : '「全部收回」'}`; render(); } else act({ draw: true });
+        break;
+      case 'done': if (judge(g).ok) { delete ui.keepSel; act({ table: draft(g) }); } break;
       default:
     }
   },

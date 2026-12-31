@@ -41,7 +41,7 @@
 .bd-panel .rk-new { box-sizing: border-box; min-width: calc(var(--tw) * 2.4); height: calc(var(--tw) * 1.56); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 8px; border: 2px dashed rgba(255, 240, 225, .28); border-radius: calc(var(--tw) * .2); background: none; color: rgba(255, 240, 225, .6); font-size: 20px; line-height: 1.1; }
 .bd-panel .rk-new small { font-size: 14px; white-space: nowrap; }
 .bd-panel .rk-new.is-on { border-color: #9fe3ff; color: #fff; background: rgba(80, 190, 240, .18); }
-.bd-panel .rk-set.is-drop, .bd-panel .rk-new.is-drop, .bd-panel .rk-hand.is-drop { outline: 3px solid #35c8ff; background-color: rgba(53, 200, 255, .22); opacity: 1; }
+.bd-panel .rk-set.is-drop, .bd-panel .rk-new.is-drop, .bd-panel .rk-hand.is-drop, .bd-panel .rk-memo.is-drop, .bd-panel .rk-mset.is-drop { outline: 3px solid #35c8ff; background-color: rgba(53, 200, 255, .22); opacity: 1; }
 /* 桌上滿到要捲的時候，右邊留一條空的給手指滑(牌本身是拿來拖的) */
 @media (pointer: coarse) { .rk-felt.is-over .rk-sets { padding-right: 36px; } }
 .rk-empty { align-self: center; margin: 0; color: var(--dim); font-size: 20px; }
@@ -61,15 +61,29 @@
 .rk-tip b { font-size: 22px; } .rk-tip.is-no, .rk-tip .is-no { color: #ffbd9f; } .rk-wait { font-size: 20px; }
 .rk-wrap.is-mine .rk-tip:not(.is-no):not(.is-sel) b { color: var(--acc); }
 .rk-tip.is-sel { flex-wrap: nowrap; gap: 8px; } .rk-tip.is-sel b { font-size: 19px; white-space: nowrap; } .rk-tip.is-sel span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 15px; }
+.rk-tip .bd-btn { white-space: nowrap; } .rk-tip .bd-btn i { font-style: normal; }
 .rk-sort { flex: none; display: flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; }
 .bd-panel .rk-sort button { min-height: 44px; padding: 0 12px; border: 0; background: var(--card); font-size: 16px; font-weight: 700; }
 .bd-panel .rk-sort button[aria-pressed="true"] { background: var(--line); box-shadow: inset 0 -3px 0 var(--acc); }
 .rk-go { flex: none; display: flex; gap: 10px; }
 .bd-panel .rk-go .bd-btn.is-wait { opacity: .55; }
 .bd-panel .rk-go .rk-done { min-width: 132px; font-size: 20px; }
-.rk-hand { container-type: inline-size; border-radius: 14px; background: rgba(0, 0, 0, .3); outline: 3px solid transparent; outline-offset: -3px; }
+.bd-panel .rk-go .rk-undo { min-width: 112px; }
+/* 備忘區：手牌和桌面中間，先湊好放著的牌。高度固定，放牌進去時桌面才不會跳 */
+.rk-memo { --tw: 44px; box-sizing: border-box; min-height: 78px; display: flex; align-items: center; justify-content: safe center; gap: 12px; padding: 4px 14px; border: 2px dashed rgba(255, 240, 225, .3); border-radius: 12px; background: rgba(0, 0, 0, .2); }
+.rk-memo.is-wrap { flex-wrap: wrap; gap: 6px 10px; }
+.rk-memo > b { flex: none; margin-right: auto; color: var(--dim); font-size: 15px; } .rk-memo::after { content: ''; flex: none; width: 45px; margin-left: auto; }
+.rk-memo > p { margin: 0; color: var(--dim); font-size: 17px; }
+.rk-memo.is-on { border-color: #9fe3ff; cursor: pointer; }
+.rk-mset { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, .3); outline: 2px solid transparent; outline-offset: -1px; cursor: pointer; }
+.rk-mset.is-ok { outline-color: #3fbf78; } .rk-mset.is-target { outline: 2px dashed #9fe3ff; }
+.bd-panel .rk-play { align-self: stretch; min-width: 52px; margin-left: 3px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--acc); color: var(--acc-ink); font-size: 16px; font-weight: 700; white-space: nowrap; }
+.bd-panel .rk-memo .rk-t.is-sel { transform: none; }
+.rk-self { position: absolute; left: 16px; top: 0; bottom: 0; margin: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 15px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.rk-self strong { font-size: 34px; line-height: 1; } .rk-self small { margin-left: 2px; font-size: 14px; font-weight: 400; }
+.rk-hand { position: relative; container-type: inline-size; border-radius: 14px; background: rgba(0, 0, 0, .3); outline: 3px solid transparent; outline-offset: -3px; }
 .rk-wrap.is-mine .rk-hand { background: rgba(243, 207, 146, .14); box-shadow: inset 0 0 0 2px rgba(243, 207, 146, .55); }
-.rk-tiles { --g: 4px; --tw: min(60px, (100cqw - 20px - (var(--cols) - 1) * var(--g)) / var(--cols)); box-sizing: content-box; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 7px var(--g); max-width: calc(var(--cols) * var(--tw) + (var(--cols) - 1) * var(--g) + 1PX); min-height: 170px; margin: 0 auto; padding: 8px 0; }
+.rk-tiles { --g: 4px; --tw: min(60px, (100cqw - 236px - (var(--cols) - 1) * var(--g)) / var(--cols)); box-sizing: content-box; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 7px var(--g); max-width: calc(var(--cols) * var(--tw) + (var(--cols) - 1) * var(--g) + 1PX); min-height: 104px; margin: 0 auto; padding: 8px 0; }
 .rk-tiles p { flex: 1; margin: 0; text-align: center; white-space: nowrap; color: var(--dim); }
 .rk-wrap[data-watch] .rk-bar { min-height: 32px; }
 
@@ -127,9 +141,13 @@
   .rk-bar > .rk-tip { order: 1; min-height: 46px; padding: 0 6px; font-size: 14px; align-content: center; column-gap: 8px; }
   .rk-bar > .rk-sort { order: 2; margin-right: 6px; } .bd-panel .rk-sort button { min-height: 42px; padding: 0 8px; font-size: 14px; }
   .rk-tip b { font-size: 17px; } .rk-wait { font-size: 16px; }
-  .rk-bar > .rk-tip.is-sel { grid-column: 1 / -1; gap: 4px; } .rk-tip.is-sel ~ .rk-sort { display: none; } .rk-tip.is-sel b { font-size: 16px; } .rk-tip.is-sel span { display: none; } .bd-panel .rk-tip.is-sel .bd-btn { min-height: 46px; padding: 4px 10px; font-size: 15px; } .bd-panel .rk-tip.is-sel .bd-pri { margin-left: auto; }
+  .rk-bar > .rk-tip.is-sel { grid-column: 1 / -1; gap: 4px; } .rk-tip.is-sel ~ .rk-sort { display: none; } .rk-tip.is-sel b { font-size: 16px; } .rk-tip.is-sel span { display: none; } .bd-panel .rk-tip.is-sel .bd-btn { min-height: 46px; padding: 4px 7px; font-size: 15px; } .rk-tip .bd-btn i { display: none; } .bd-panel .rk-tip.is-sel .bd-pri { margin-left: auto; }
+  .rk-memo { --tw: 34px; order: 2; grid-column: 1 / -1; min-height: 60px; gap: 6px; padding: 3px 6px; }
+  .rk-memo > b, .rk-memo::after { display: none; } .rk-memo > p { font-size: 15px; } .rk-memo.is-wrap { gap: 4px 6px; }
+  .rk-mset { gap: 1px; padding: 2px; } .bd-panel .rk-play { min-width: 44px; padding: 0 4px; font-size: 15px; }
   .rk-hand { order: 3; }
-  .rk-tiles { --g: 3px; --cols: var(--pcols) !important; --tw: min(48px, (100cqw - 10px - (var(--cols) - 1) * var(--g)) / var(--cols)); gap: 6px var(--g); min-height: 134px; padding: 7px 0; }
+  .rk-self { position: static; flex-direction: row; align-items: baseline; justify-content: center; gap: 14px; padding-top: 4px; font-size: 14px; line-height: 1.15; } .rk-self strong { font-size: 17px; } .rk-self small { font-size: 14px; }
+  .rk-tiles { --g: 3px; --cols: var(--pcols) !important; --tw: min(48px, (100cqw - 10px - (var(--cols) - 1) * var(--g)) / var(--cols)); gap: 6px var(--g); min-height: 124px; padding: 5px 0 7px; }
   .rk-hand:not([data-rows="0"], [data-rows="1"], [data-rows="2"]) .rk-t { height: calc(var(--tw) * 1.2); gap: 1px; }
   .rk-go { order: 4; gap: 6px; padding: 0 6px; } .rk-go:empty { display: none; }
   .bd-panel .rk-go .bd-btn { flex: 1; min-width: 0; min-height: 50px; padding: 4px; font-size: 17px; } .bd-panel .rk-go .rk-done { flex: 1.5; min-width: 0; font-size: 19px; }
@@ -144,4 +162,5 @@
   .rk-hand .rk-t b { font-size: calc(var(--tw) * .54); }
   .rk-hand .rk-tiles { gap: 4px var(--g); min-height: 0; padding: 5px 0; }
   .bd-panel .rk-go .bd-btn { min-height: 46px; }
+  .rk-memo.is-empty { min-height: 38px; } .rk-mid { min-height: 104px; }
 }

@@ -487,3 +487,36 @@ def test_rummy_auto_play_is_shown_only_to_its_owner(cog, monkeypatch):
             assert 'auto' not in act.pushed[-1][2]['data'] or act.pushed[-1][1] == A
         await cog.cog_unload()
     asyncio.run(go())
+
+
+@pytest.mark.parametrize('game', ['uno', 'island', 'harbor', 'rummy', 'xiangqi'])
+def test_auto_play_uses_its_own_algorithm(cog, monkeypatch, game):
+    """自己開的代打走 games/best.py；同桌的電腦不會。算法壞掉就跟一般電腦一樣，牌局不會卡住。"""
+    from games import best, rooms
+    monkeypatch.setattr(rooms, 'AUTO_UIDS', {A})
+    monkeypatch.setattr(rooms, 'AUTO_ON', {A})
+    asked = []
+
+    async def ask(name, g, seat, left=None):
+        asked.append((name, g.players[seat]['uid'], left))
+        if len(asked) % 3 == 0:
+            raise RuntimeError('壞掉')
+        return g.bot_action(seat) if name != 'rummy' else await g.think(seat)
+    monkeypatch.setattr(best, 'ask', ask)
+
+    async def go():
+        assert (await call(cog, A, 'new', game=game))['ok']
+        for _ in range(1 if game == 'xiangqi' else 2):
+            assert (await call(cog, A, 'add_bot', game=game))['ok']
+        cog.bot.get_cog('ActLiveCog').online[CID] = {A}
+        await call(cog, A, 'options', game=game, options={'level': 'easy'})
+        assert (await call(cog, A, 'start', game=game))['ok']
+        g = next(iter(cog.rooms.values()))['game']
+        for _ in range(600):
+            await asyncio.sleep(0.01)
+            if len(asked) >= 5 or g.phase == 'gameover':
+                break
+        assert asked and {(n, u) for n, u, _ in asked} == {(game, A)}
+        assert all(x is None or x > 0 for *_, x in asked)
+        await cog.cog_unload()
+    asyncio.run(go())

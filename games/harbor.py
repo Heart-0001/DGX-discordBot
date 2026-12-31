@@ -123,7 +123,7 @@ class HarborGame(BoardGame):
         s['round'] += 1
         s.update(killed=None, robbed=None, rank=0, turn=None, stage='draft')
         for p in self.players:
-            p['roles'], p['shown'] = [], []
+            p['roles'], p['shown'], p['saw'] = [], [], []
         pool = list(range(1, s['n_roles'] + 1))
         self.rng.shuffle(pool)
         up = []
@@ -134,6 +134,7 @@ class HarborGame(BoardGame):
         s['face_up'] = sorted(up)
         s['face_down'] = pool.pop()
         s['pool'] = sorted(pool)
+        s['crown0'] = s['crown']                             # 這一輪從誰開始選
         order = [(s['crown'] + i) % n for i in range(n)]
         if n == 2:
             a, b = order
@@ -167,6 +168,8 @@ class HarborGame(BoardGame):
         if self.pending['mode'] == 2:
             if d not in s['pool'] or d == r:
                 raise BoardError('還要再選一個角色蓋掉')
+        self.players[seat]['saw'] = [x for x in s['pool'] if x != r]      # 選的時候看到的其他角色(只給代打推理用，不送到畫面)
+        if self.pending['mode'] == 2:
             s['pool'].remove(d)
         s['pool'].remove(r)
         self.players[seat]['roles'].append(r)

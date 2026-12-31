@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from discord.ext import commands
 
+from games import best
 from games.bigtwo import BigTwoGame
 from games.board_base import BOT_UID_MAX, BoardError, BoardGame
 from games.castle import CastleGame
@@ -227,8 +228,14 @@ class BoardsCog(Rooms, commands.Cog):
         extra = g.bot_extra()
         if extra:
             return g.players[extra[0]]['uid'], extra[1]
+        mine = self._auto_uids()
+        for uid in mine:
+            seat = g.seat_of(uid)
+            act = best.extra(g.KEY, g, seat) if seat is not None else None
+            if act:
+                return uid, act
         auto = {m['uid'] for m in room['members'] if m.get('bot')}
-        auto |= {u for u, n in room['away'].items() if n >= AWAY_AFTER} | (room.get('gone') or set()) | self._auto_uids()
+        auto |= {u for u, n in room['away'].items() if n >= AWAY_AFTER} | (room.get('gone') or set()) | mine
         uid = next((u for u in g.pending_uids() if u in auto), None)
         return None if uid is None else (uid, None)
 
@@ -264,7 +271,7 @@ class BoardsCog(Rooms, commands.Cog):
             uid, action = nxt
             seq, seat = game.step_seq, game.seat_of(uid)
             try:
-                action = action or await game.think(seat)
+                action = action or await self._think(key, room, seat)
             except Exception as e:
                 log.exception(f'🎲 {key} 電腦玩家想不出來，改用預設動作: {e!r}')
                 action = game.default_action(seat)
@@ -285,6 +292,16 @@ class BoardsCog(Rooms, commands.Cog):
                     return
             self._after(key, seq)
             await self._push(key)
+
+    async def _think(self, key: Key, room: dict, seat: int) -> dict:
+        """自己開的代打用 games/best.py 最強的算法；出錯就跟一般電腦一樣。"""
+        game = room['game']
+        if game.players[seat]['uid'] in self._auto_uids():
+            try:
+                return await best.ask(game.KEY, game, seat, room['deadline'] - time.time() if room['deadline'] else None)
+            except Exception as e:
+                log.exception(f'🎲 {key} 代打想不出來，改用一般電腦: {e!r}')
+        return await game.think(seat)
 
     async def _rehearse(self, key: Key, room: dict, seat: int, action: dict, nxt: tuple) -> bool:
         """電腦一步一步擺給人看(拉密搬牌)。擺到一半局面變了(時間到、本人接手、解散)就回 False，不能再送出動作。"""

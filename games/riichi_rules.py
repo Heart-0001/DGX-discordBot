@@ -90,7 +90,7 @@ def complete(c: list[int]) -> bool:
     else:
         if head:
             return True
-    return sum(c) == 14 and (is_seven_pairs(c) or is_kokushi(c))
+    return sum(c) == 14 and (c.count(2) == 7 or is_kokushi(c))
 
 
 def waits(c: list[int], held: Optional[list[int]] = None) -> list[int]:
@@ -145,24 +145,28 @@ def _need(c: tuple[int, ...], a: int, b: int, runs: bool) -> tuple[int, ...]:
     return tuple(out)
 
 
+@lru_cache(maxsize=1 << 17)
+def _join(a: tuple[int, ...], b: tuple[int, ...]) -> tuple[int, ...]:
+    """兩門合起來最少要補幾張；對子只能有一個。"""
+    out = [_FAR] * 10
+    for i, x in enumerate(a):
+        if x < _FAR:
+            for j in range(10 - i):
+                if not i & j & 1 and x + b[j] < out[i + j]:
+                    out[i + j] = x + b[j]
+    return tuple(out)
+
+
 def shanten(c: list[int], melds: int = 0, three: bool = False) -> int:
     """c = 手上的張數(3n+1 或 3n+2 張)，melds = 已經副露 / 暗槓幾組，three = 三人麻將(萬子不能組順子)。"""
-    acc = (0,) + (_FAR,) * 9
-    for at, part, runs in _parts(c):
-        n, nxt = _need(part, 0, 0, runs and not (three and at == 0)), [_FAR] * 10
-        for i in range(10):
-            if acc[i] >= _FAR:
-                continue
-            for j in range(10 - i):
-                if not i & j & 1 and acc[i] + n[j] < nxt[i + j]:
-                    nxt[i + j] = acc[i] + n[j]
-        acc = tuple(nxt)
-    best = acc[(4 - melds) * 2 + 1] - 1
+    m, p, s, z = (_need(part, 0, 0, runs and not (three and at == 0)) for at, part, runs in _parts(c))
+    best = _join(_join(m, p), _join(s, z))[(4 - melds) * 2 + 1] - 1
     if not melds:
-        kinds, pairs = sum(n > 0 for n in c), sum(n > 1 for n in c)
+        kinds = 34 - c.count(0)
+        pairs = kinds - c.count(1)
         best = min(best, 6 - pairs + max(0, 7 - kinds))
         ends = [c[k] for k in YAOCHU]
-        best = min(best, 13 - sum(n > 0 for n in ends) - any(n > 1 for n in ends))
+        best = min(best, ends.count(0) - any(n > 1 for n in ends))
     return best
 
 

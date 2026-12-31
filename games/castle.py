@@ -168,6 +168,13 @@ class CastleGame(BoardGame):
                 g['open'] += sum((x + STEP[(p + c[3]) % 4][0], y + STEP[(p + c[3]) % 4][1]) not in grid for p in f['p'])
         return {a: out[find(a)] for a in up}
 
+    def _regs(self, grid: dict) -> dict:
+        """目前地圖的 regions；地圖和派出去的人都沒變就用上次算好的。"""
+        key = len(grid), tuple(p['men'] for p in self.players)
+        if getattr(self, '_last', (None,))[0] != key:
+            self._last = key, self.regions(grid)
+        return self._last[1]
+
     @staticmethod
     def _uniq(reg: dict) -> list[dict]:
         return list({id(g): g for g in reg.values()}.values())
@@ -194,7 +201,7 @@ class CastleGame(BoardGame):
         key = (self.step_seq, s['tile'], len(grid))
         if getattr(self, '_memo', (None,))[0] == key:
             return self._memo[1]
-        reg, out = self.regions(grid), {}
+        reg, out = self._regs(grid), {}
         t = s['tile']
         for x, y in sorted({(x + dx, y + dy) for x, y in grid for dx, dy in STEP} - set(grid)):
             for r in range(SPIN[t]):
@@ -277,7 +284,7 @@ class CastleGame(BoardGame):
     def _settle(self, x: int, y: int):
         """放下板塊之後，算剛完成的城、路、修道院。"""
         grid = self.grid()
-        reg = self.regions(grid)
+        reg = self._regs(grid)
         for g in self._uniq(reg):
             if g['k'] == 'field' or g['open'] or not g['men']:
                 continue
@@ -347,9 +354,10 @@ class CastleGame(BoardGame):
         chance *= min(1.0, left / (6 * len(self.players)))
         return now + (full - now) * chance
 
-    def bot_action(self, seat: int) -> dict[str, Any]:
+    def ranked(self, seat: int) -> list[tuple]:
+        """每種放法(含派誰出去)大概多好：[(分數, x, y, 轉幾次, 放人的特徵)]，好的在前面。"""
         s, grid, left = self.s, self.grid(), len(self.s['bag'])
-        reg, t, me = self.regions(grid), s['tile'], self.players[seat]
+        reg, t, me = self._regs(grid), s['tile'], self.players[seat]
         feats = TILES[t][2]
         rivals = 0.9 if len(self.players) == 2 else 0.5
         cost = 0 if me['men'] > left else (0, 5.5, 3.8, 2.8, 2.0, 1.5, 1.2, 1.0)[me['men']]
@@ -362,7 +370,7 @@ class CastleGame(BoardGame):
 
         def now(g):
             return gain(g['men'], self._hope(g['k'], len(g['cells']), g['shield'], g['open'], left))
-        best = None
+        rows = []
         for (x, y, r), free in self.moves().items():
             links = {i: {id(reg[n]): reg[n] for n in self._links(grid, x, y, t, r, i)} for i in range(len(feats))}
             groups = [g for g in self._joined(grid, reg, x, y, t, r) if feats[g[0][0]]['k'] in ('city', 'road')]
@@ -399,11 +407,12 @@ class CastleGame(BoardGame):
                     cities = set().union(*(g['cities'] for g in links[i].values()))
                     done = sum(reg[c]['open'] == 0 for c in cities)
                     plan.append((3 * done + (len(cities) - done + len(f['c'])) * 1.1 * min(1, rest * 2) - 2.2 * cost * min(1, rest * 2) - 3 * rest, i))
-            man = max(plan, default=(0, None)) if me['men'] else (0, None)
-            score = total + max(0, man[0]) + self.rng.random() * 0.3
-            if best is None or score > best[0]:
-                best = (score, x, y, r, man[1] if man[0] > 0 else None)
-        _, x, y, r, m = best
+            luck = total + self.rng.random() * 0.3
+            rows += [(luck, x, y, r, None)] + [(luck + v, x, y, r, i) for v, i in plan if me['men']]
+        return sorted(rows, key=lambda x: -x[0])
+
+    def bot_action(self, seat: int) -> dict[str, Any]:
+        _, x, y, r, m = self.ranked(seat)[0]
         return {'x': x, 'y': y, 'r': r, 'man': m}
 
     default_action = bot_action

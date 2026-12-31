@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from discord.ext import commands
 
+from games import best
 from games.frontier_ai import choose_action as ai_choose_action
 from games.frontier_cards import CHARS_BY_KEY
 from games.frontier_logic import FrontierError, Game
@@ -472,14 +473,22 @@ class FrontierCog(Rooms, commands.Cog):
                         if not room or room['game'] is not game or self._pending_bot(room) != u:
                             continue
                 prev = game.step_seq
-                done = False
+                done = moved = False
                 acts = game.legal_actions(u) or []
                 random.shuffle(acts)
                 for _try in range(6):
                     if not acts:
                         break
                     a = None
-                    if _try == 0:
+                    if _try == 0 and u in self._auto_uids():      # 自己開的代打用最強的算法
+                        try:
+                            a = await best.ask('frontier', game, u, room['deadline'] - time.time() if room.get('deadline') else None)
+                        except Exception as e:
+                            log.exception(f'🤠 {key} 代打想不出來，改用一般電腦: {e!r}')
+                        if self.rooms.get(key) is not room or room['game'] is not game or game.step_seq != prev or self._pending_bot(room) != u:
+                            moved = True                          # 想的時候本人自己出了、時間到、解散
+                            break
+                    if _try == 0 and a not in acts:
                         try:
                             a = ai_choose_action(game, u, acts)
                         except Exception as e:
@@ -492,6 +501,8 @@ class FrontierCog(Rooms, commands.Cog):
                         break
                     except FrontierError:
                         acts = [x for x in acts if x is not a]
+                if moved:
+                    continue
                 if not done:
                     try:
                         game.timeout()

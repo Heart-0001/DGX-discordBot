@@ -290,7 +290,8 @@ class BoardsCog(Rooms, commands.Cog):
         """電腦一步一步擺給人看(拉密搬牌)。擺到一半局面變了(時間到、本人接手、解散)就回 False，不能再送出動作。"""
         game = room['game']
         seq = game.step_seq
-        for wait in game.rehearse(seat, action):
+        private = nxt[0] in self._auto_uids() - (room.get('gone') or set())      # 自己開的代打：過程只有本人看得到
+        for wait in game.rehearse(seat, action, private):
             await self._push(key)
             await asyncio.sleep(SPEED * wait)
             if self.rooms.get(key) is not room or room['game'] is not game or game.step_seq != seq or self._next_bot(room) != nxt:

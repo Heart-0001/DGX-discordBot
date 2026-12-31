@@ -213,6 +213,7 @@ class RummyGame(BoardGame):
     seating = classmethod(keep_seats)
 
     show: Optional[tuple[int, list[list[int]]]] = None      # 電腦正在排的桌面(剛搬哪張, 桌面)，只給人看，不存檔
+    show_to: Optional[int] = None                           # 只給這個座位看；None = 大家都看得到
 
     def setup(self):
         n = len(self.players)
@@ -337,7 +338,8 @@ class RummyGame(BoardGame):
         s, me, w = self.s, self.seat_of(uid), self.pending
         over = self.phase == 'gameover'
         mine = self.players[me] if me is not None else None
-        laid = {t for x in self.show[1] for t in x} if self.show else set()
+        show = self.show if self.show_to in (None, me) else None
+        laid = {t for x in show[1] for t in x} if show else set()
         return {
             'key': self.KEY, 'phase': self.phase, 'step_seq': self.step_seq, 'me': me, 'options': s['options'],
             'players': [{'uid': str(p['uid']), 'name': p['name'], 'seat': i, 'bot': self.is_bot(i), 'n': len(set(p['hand']) - laid), 'opened': p['opened'],
@@ -345,7 +347,7 @@ class RummyGame(BoardGame):
                         for i, p in enumerate(self.players)],
             'hand': [face(t) for t in mine['hand']] if mine else [], 'opened': bool(mine and mine['opened']), 'drew': mine['drew'] if mine else None,
             'table': [[face(t) for t in x] for x in s['table']], 'fresh': s['fresh'],
-            'show': {'t': self.show[0], 'table': self.show[1]} if self.show else None, 'left': len(s['pool']), 'acts': s['acts'],
+            'show': {'t': show[0], 'table': show[1]} if show else None, 'left': len(s['pool']), 'acts': s['acts'],
             'pending': {'kind': w['kind'], 'seats': w['seats'], 'mine': me in w['seats']} if w else None,
             'event': s['event'], 'winners': s['winners'], 'win_text': s['win_text'], 'result': s['result'], 'logs': s['logs'][-40:],
         }
@@ -361,10 +363,11 @@ class RummyGame(BoardGame):
     def unrehearse(self):
         self.show = None
 
-    def rehearse(self, seat: int, action: dict[str, Any]) -> Iterator[float]:
+    def rehearse(self, seat: int, action: dict[str, Any], private: bool = False) -> Iterator[float]:
         if 'table' not in action:
             return
         moves = steps(self.s['table'], action['table'])
+        self.show_to = seat if private else None
         room = (self.remaining if self.remaining is not None else 60) - LOOK_SEC - 5      # 牌很多也不能排到超時
         for i, self.show in enumerate(moves):
             yield min(MOVE_SEC, max(0, room) / len(moves)) + (LOOK_SEC if i == len(moves) - 1 else 0)

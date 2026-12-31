@@ -449,3 +449,41 @@ def test_rummy_bot_lays_tiles_one_by_one(cog, monkeypatch):
         assert g.show is None and g.s['table'] == [[2, 3, 4]] and len(g.players[bot]['hand']) == 5
         await cog.cog_unload()
     asyncio.run(go())
+
+
+def test_rummy_auto_play_is_shown_only_to_its_owner(cog, monkeypatch):
+    """自己開的代打：排牌過程只有本人看得到，別人看到的是一次出完；人離開了就跟電腦一樣給大家看。"""
+    from games import rooms
+    monkeypatch.setattr(rooms, 'AUTO_UIDS', {A})
+    monkeypatch.setattr(rooms, 'AUTO_ON', set())
+
+    async def go():
+        assert (await call(cog, A, 'new', game='rummy'))['ok']
+        assert (await call(cog, B, 'join', game='rummy', room=1))['ok']
+        assert (await call(cog, A, 'start', game='rummy'))['ok']
+        key, room = next(iter(cog.rooms.items()))
+        g, act = room['game'], cog.bot.get_cog('ActLiveCog')
+        act.online[CID] = {A, B}
+        a = g.seat_of(A)
+        monkeypatch.setattr(boards, 'SPEED', 0.05)
+        for gone in (False, True):
+            rooms.AUTO_ON.add(A)
+            room['gone'] = {A} if gone else set()
+            g.players[a].update(hand=[5, 6, 7, 50], opened=True)
+            g.s.update(table=[[2, 3, 4]])
+            g.set_pending('turn', [a], 90)
+            act.pushed.clear()
+            cog._kick_bots(key)
+            for _ in range(100):
+                await asyncio.sleep(0.05)
+                if g.s['table'] != [[2, 3, 4]]:
+                    break
+            await asyncio.sleep(0.05)
+            seen = {u: [m['data']['game'] for _, w, m in act.pushed if w == u] for u in (A, B)}
+            assert sum(bool(v['show']) for v in seen[A]) == 3
+            assert sum(bool(v['show']) for v in seen[B]) == (3 if gone else 0)
+            if not gone:
+                assert {(v['players'][a]['n'], sum(map(len, v['table']))) for v in seen[B]} == {(4, 3), (1, 6)}      # 沒有中間狀態
+            assert 'auto' not in act.pushed[-1][2]['data'] or act.pushed[-1][1] == A
+        await cog.cog_unload()
+    asyncio.run(go())

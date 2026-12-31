@@ -210,6 +210,15 @@ def test_rehearse_shows_the_moves_and_stays_out_of_the_save():
     assert sum(g.rehearse(1, {'table': [T('r3 r4 r5 r6 r7'), T('k2')]})) < 4
 
 
+def test_private_rehearse_is_only_for_the_player():
+    g = mk(['r6 r7 k9', 'k2'], ['r3 r4 r5'])
+    before = [json.dumps(g.view(u)) for u in (1002, 9999)]                      # 對手、觀眾
+    for _ in g.rehearse(0, {'table': [T('r3 r4 r5 r6 r7')]}, True):
+        assert g.view(1001)['show'] and [json.dumps(g.view(u)) for u in (1002, 9999)] == before
+    for _ in g.rehearse(0, {'table': [T('r3 r4 r5 r6 r7')]}):                   # 下一次是電腦：大家都看得到
+        assert g.view(1002)['show']
+
+
 def test_think_in_another_process():
     g = mk(['r6 k9', 'k2'], ['r3 r4 r5'])
     assert asyncio.run(g.think(0)) == {'table': [T('r3 r4 r5 r6')]}

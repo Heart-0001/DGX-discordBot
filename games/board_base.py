@@ -72,8 +72,9 @@ class BoardGame:
         """沒輪到、但電腦想做的事(搶出、抓人)：(座位, 動作)。同一步裡要每次都回傳一樣的。"""
         return None
 
-    def rehearse(self, seat: int, action: dict[str, Any]) -> Iterable[float]:
-        """電腦決定好動作後，要一步一步擺給人看的遊戲用：每改一次畫面就 yield 要停幾秒，走完才真的動作。"""
+    def rehearse(self, seat: int, action: dict[str, Any], private: bool = False) -> Iterable[float]:
+        """電腦決定好動作後，要一步一步擺給人看的遊戲用：每改一次畫面就 yield 要停幾秒，走完才真的動作。
+        private = 只給座位本人看，別人看到的跟真人自己出一樣。"""
         return ()
 
     def unrehearse(self):

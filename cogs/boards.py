@@ -82,6 +82,7 @@ class BoardsCog(Rooms, commands.Cog):
         self._roll: Optional[asyncio.Task] = None
         self.watch: dict[Key, dict[int, str]] = {}
         self._lists: dict[tuple[str, int], Any] = {}
+        self._reg_cog()
         self._load()
 
     async def cog_load(self):
@@ -91,6 +92,7 @@ class BoardsCog(Rooms, commands.Cog):
         log.info(f'🎲 桌遊已載入（恢復 {len(self.rooms)} 間房）')
 
     async def cog_unload(self):
+        self._unreg_cog()
         for t in [*self._timers.values(), *self._bots.values(), *filter(None, [self._roll])]:
             t.cancel()
 
@@ -226,7 +228,7 @@ class BoardsCog(Rooms, commands.Cog):
         if extra:
             return g.players[extra[0]]['uid'], extra[1]
         auto = {m['uid'] for m in room['members'] if m.get('bot')}
-        auto |= {u for u, n in room['away'].items() if n >= AWAY_AFTER} | (room.get('gone') or set())
+        auto |= {u for u, n in room['away'].items() if n >= AWAY_AFTER} | (room.get('gone') or set()) | self._auto_uids()
         uid = next((u for u in g.pending_uids() if u in auto), None)
         return None if uid is None else (uid, None)
 
@@ -269,6 +271,9 @@ class BoardsCog(Rooms, commands.Cog):
             if self.rooms.get(key) is not room or room['game'] is not game or game.step_seq != seq or self._next_bot(room) != nxt:
                 continue                         # 想的時候有人悔棋、認輸、解散，或本人回來了
             self._tell_time(room)
+            if not await self._rehearse(key, room, seat, action, nxt):
+                continue
+            self._tell_time(room)
             try:
                 game.act(uid, action)
             except Exception as e:
@@ -280,6 +285,20 @@ class BoardsCog(Rooms, commands.Cog):
                     return
             self._after(key, seq)
             await self._push(key)
+
+    async def _rehearse(self, key: Key, room: dict, seat: int, action: dict, nxt: tuple) -> bool:
+        """電腦一步一步擺給人看(拉密搬牌)。擺到一半局面變了(時間到、本人接手、解散)就回 False，不能再送出動作。"""
+        game = room['game']
+        seq = game.step_seq
+        for wait in game.rehearse(seat, action):
+            await self._push(key)
+            await asyncio.sleep(SPEED * wait)
+            if self.rooms.get(key) is not room or room['game'] is not game or game.step_seq != seq or self._next_bot(room) != nxt:
+                game.unrehearse()
+                if self.rooms.get(key) is room:
+                    await self._push(key)
+                return False
+        return True
 
     # ── WebSocket 入口 ──
     async def op(self, ws, gid: int, cid: int, sess: Optional[dict], m: dict):
@@ -293,11 +312,17 @@ class BoardsCog(Rooms, commands.Cog):
                 return
             if not isinstance(game, str) or game not in GAMES:
                 raise BoardError('沒有這款遊戲')
+            uname = str(sess.get('name') or f'玩家{uid % 1000}') if sess else ''
+            if name == 'emote':                  # 丟表情：不能動到點名 / 倒數 / 存檔 / 推播
+                if uid is None:
+                    raise BoardError('要先授權登入才能丟表情（重開 Activity 時按「授權」）')
+                await self._op_emote(game, cid, uid, uname, m)
+                await self._reply(ws, rid, None)
+                return
             key, seat, more = self._pick(game, cid, uid, m.get('room')), self._seat(game, cid, uid), []
             if uid is not None:
                 for k in {key, seat} & set(self.rooms):
                     await self._welcome(k, uid)
-            uname = str(sess.get('name') or f'玩家{uid % 1000}') if sess else ''
             if name in ('state', 'watch'):       # watch = 打開 / 關掉這一桌的畫面，順便進出觀戰名單
                 off = name == 'watch' and m.get('on') is False
                 if off:
@@ -311,6 +336,10 @@ class BoardsCog(Rooms, commands.Cog):
                 return
             if uid is None:
                 raise BoardError('要先授權登入才能玩（重開 Activity 時按「授權」）')
+            if name == 'auto':
+                self._toggle_auto(uid, m)
+                await self._reply(ws, rid, self._view(key, uid))
+                return
             fn = getattr(self, f'_op_{name}', None) if name in OPS else None
             if fn is None and name not in ('new', 'join'):
                 raise BoardError(f'不支援的操作：{name}')

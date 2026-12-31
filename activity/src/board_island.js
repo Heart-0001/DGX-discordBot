@@ -205,7 +205,7 @@ function playerHtml(g, p) {
   const tag = said ? `<em class="il-say ${said[1] ? 'is-yes' : 'is-no'}">${said[1] ? '願意換' : '不換'}</em>`
     : p.active && !turn ? `<em class="il-say">${g.pending.kind === 'discard' ? '丟牌中' : '行動中'}</em>` : turn ? '<em class="il-say is-turn">回合中</em>' : '';
   const stat = (label, n, cls = '') => `<span class="${cls}"><small>${label}</small><b>${n}</b></span>`;
-  return `<li class="il-pl${turn ? ' is-turn' : ''}${p.seat === g.me ? ' is-me' : ''}" data-seat="${p.seat}" style="--s:${SEAT[p.seat]}">
+  return `<li class="il-pl${turn ? ' is-turn' : ''}${p.seat === g.me ? ' is-me' : ''}" data-seat="${p.seat}" data-uid="${esc(p.uid)}" style="--s:${SEAT[p.seat]}">
     <div class="il-pl-h">${piece(1, p.seat)}<b class="il-name">${p.bot ? '🤖 ' : ''}${esc(p.name)}</b><strong aria-label="${p.points} 分">${p.points}<small>分</small></strong></div>
     <div class="il-stats">${stat('資源', p.n, p.n > 7 ? 'is-warn' : '')}${stat('發展', p.dev)}${stat('巡守', p.knights, g.army === p.seat ? 'is-own' : '')}${stat('道路', p.road, g.longest === p.seat ? 'is-own' : '')}</div>
     <div class="il-tags">${tag}${g.longest === p.seat ? '<i>最長道路 +2</i>' : ''}${g.army === p.seat ? '<i>最大巡守隊 +2</i>' : ''}</div></li>`;
@@ -379,7 +379,7 @@ function result(g) {
   const cell = (n, pts) => `<td><b>${pts}</b>${n === null ? '' : `<small>${n} 個</small>`}</td>`;
   const rolls = g.result.rolls.slice(2);
   const top = Math.max(1, ...rolls);
-  return `<div class="il-end"><table class="il-score"><thead><tr><th></th><th>村莊</th><th>城鎮</th><th>勝利點卡</th><th>最長道路</th><th>最大巡守隊</th><th>總分</th></tr></thead><tbody>${rows.map((r) => `<tr class="${r.seat === g.me ? 'is-me' : ''}${g.winners.includes(r.seat) ? ' is-win' : ''}">
+  return `<div class="il-end"><table class="il-score"><thead><tr><th></th><th>村莊</th><th>城鎮</th><th>勝利點卡</th><th>最長道路</th><th>最大巡守隊</th><th>總分</th></tr></thead><tbody>${rows.map((r) => `<tr class="${r.seat === g.me ? 'is-me' : ''}${g.winners.includes(r.seat) ? ' is-win' : ''}" data-uid="${esc(g.players[r.seat].uid)}">
       <th><span>${piece(1, r.seat)}<b>${g.winners.includes(r.seat) ? '🏆 ' : ''}${esc(g.players[r.seat].name)}</b></span></th>${cell(r.towns, r.towns)}${cell(r.cities, r.cities * 2)}${cell(null, r.vp)}${cell(null, r.road)}${cell(null, r.army)}<td class="il-total">${r.total}</td></tr>`).join('')}</tbody></table>
     <div class="il-end-low"><figure class="il-rolls"><figcaption>各點數擲出幾次</figcaption><div>${rolls.map((n, i) => `<span${i + 2 === 7 ? ' class="is-seven"' : ''}><b>${n}</b><i style="--h:${(n / top).toFixed(3)}"></i><small>${i + 2}</small></span>`).join('')}</div></figure>
       <div class="il-final">${boardSvg(g)}</div></div></div>`;

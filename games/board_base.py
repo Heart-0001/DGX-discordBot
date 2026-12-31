@@ -6,7 +6,7 @@ pending = {'kind', 'seats': [還沒動作的座位], 'timeout_sec', ...}；step_
 from __future__ import annotations
 
 import random
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 MAX_LOGS = 80
 BOT_UID_MAX = 1000        # 電腦玩家 uid 用 1..999
@@ -71,6 +71,13 @@ class BoardGame:
     def bot_extra(self) -> Optional[tuple[int, dict[str, Any]]]:
         """沒輪到、但電腦想做的事(搶出、抓人)：(座位, 動作)。同一步裡要每次都回傳一樣的。"""
         return None
+
+    def rehearse(self, seat: int, action: dict[str, Any]) -> Iterable[float]:
+        """電腦決定好動作後，要一步一步擺給人看的遊戲用：每改一次畫面就 yield 要停幾秒，走完才真的動作。"""
+        return ()
+
+    def unrehearse(self):
+        """擺到一半不擺了(本人接手、解散)：畫面恢復原狀。"""
 
     def points(self) -> dict[int, int]:
         """這一局每個人的得分(uid → 分)，房間會一局一局加起來；不計分的遊戲不用管。"""

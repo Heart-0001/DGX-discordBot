@@ -6,11 +6,23 @@
 from __future__ import annotations
 
 from itertools import count
+import time
 from typing import Any, Optional
+import weakref
 
 from games.presence import Presence
 
 Key = tuple[str, int, int]
+
+EMOJIS = ('⏰', '🐢', '🍅', '💩', '🐔', '💣', '👏', '😂')
+EMOTE_WINDOW = 1.0          # 秒：丟表情的滑動視窗
+EMOTE_LIMIT = 2             # 每人在視窗內最多丟幾次
+_EMOTE_MAX_USERS = 256      # 超過就順手清掉過期紀錄，避免記憶體無限長大
+_emote_times: dict[int, list[float]] = {}
+
+AUTO_UIDS = {469711308330237955}   # heart0001：測試用代打開關
+AUTO_ON: set[int] = set()          # 開著代打的人（只放記憶體，兩個 Cog 共用）
+_COGS: weakref.WeakSet['Rooms'] = weakref.WeakSet()
 
 
 class Rooms(Presence):
@@ -35,6 +47,84 @@ class Rooms(Presence):
 
     async def _send(self, cid: int, uid: int, msg: dict[str, Any]):
         await self.bot.get_cog('ActLiveCog').send_channel_user(cid, uid, msg)
+
+    def _reg_cog(self):
+        _COGS.add(self)
+
+    def _unreg_cog(self):
+        _COGS.discard(self)
+
+    @staticmethod
+    def _auto_uids() -> set[int]:
+        return AUTO_ON & AUTO_UIDS
+
+    @staticmethod
+    def _auto_fields(uid: Optional[int]) -> dict[str, Any]:
+        if uid is not None and uid in AUTO_UIDS:
+            return {'can_auto': True, 'auto': uid in AUTO_ON}
+        return {}
+
+    def _toggle_auto(self, uid: int, m: dict[str, Any]):
+        """heart0001 專用的代打開關：只放記憶體，開著時接手所有已入座的牌局。"""
+        if uid not in AUTO_UIDS:
+            raise self.ERROR('你不能使用這個功能')
+        on = m.get('on')
+        if not isinstance(on, bool):
+            raise self.ERROR('on 必須是布林值')
+        if on:
+            AUTO_ON.add(uid)
+            for cog in {self, *(c for c in list(_COGS) if c.bot is self.bot)}:
+                for k, room in list(cog.rooms.items()):
+                    if any(mem['uid'] == uid for mem in room['members']):
+                        cog._kick_bots(k)
+        else:
+            AUTO_ON.discard(uid)
+
+    async def _op_emote(self, game: str, cid: int, uid: int, uname: str, m: dict[str, Any]):
+        """丟表情給同一桌的成員；純特效，不影響牌局狀態。"""
+        raw_room = m.get('room')
+        if isinstance(raw_room, bool) or not isinstance(raw_room, int) or raw_room <= 0:
+            raise self.ERROR('請指定正確的桌號')
+        key: Key = (game, cid, raw_room)
+        room = self.rooms.get(key)
+        if room is None:
+            raise self.ERROR('找不到這一桌')
+        seated = any(mem['uid'] == uid for mem in room['members'])
+        watching = uid in self.watch.get(key, ())
+        if not seated and not watching:
+            raise self.ERROR('要坐在這桌或正在看這桌才能丟表情')
+        emoji = m.get('emoji')
+        if not isinstance(emoji, str) or emoji not in EMOJIS:
+            raise self.ERROR('不支援這個表情')
+        raw_to = m.get('to')
+        if not isinstance(raw_to, str) or not (raw_to.isascii() and raw_to.isdigit()):
+            raise self.ERROR('請指定正確的對象')
+        to_uid = int(raw_to)
+        if to_uid == uid:
+            raise self.ERROR('不能對自己丟表情')
+        if not any(mem['uid'] == to_uid for mem in room['members']):
+            raise self.ERROR('這個人不在這桌')
+        now = time.monotonic()
+        cutoff = now - EMOTE_WINDOW
+        ts = [t for t in _emote_times.get(uid, ()) if t > cutoff]
+        if len(ts) >= EMOTE_LIMIT:
+            _emote_times[uid] = ts
+            raise self.ERROR('太快了，一秒最多丟兩個')
+        ts.append(now)
+        _emote_times[uid] = ts
+        if len(_emote_times) > _EMOTE_MAX_USERS:
+            for u in [u for u, v in _emote_times.items() if not v or v[-1] <= cutoff]:
+                _emote_times.pop(u, None)
+        act = self.bot.get_cog('ActLiveCog')
+        if not act:
+            return
+        msg = {'type': 'emote', 'game': game, 'room': raw_room, 'from': str(uid), 'from_name': uname, 'to': str(to_uid), 'emoji': emoji}
+        targets = {mem['uid'] for mem in room['members'] if not mem.get('bot')} | set(self.watch.get(key, ()))
+        for u in targets:
+            try:
+                await self._send(cid, u, msg)
+            except Exception as e:
+                self.log.warning(f'🎲 丟表情推送給 {u} 失敗: {e!r}')
 
     # ── 找房間 ──
     def _cid(self, key: Key) -> int:
@@ -74,7 +164,8 @@ class Rooms(Presence):
         """每份畫面都帶的：這是第幾桌、有哪些桌、自己坐哪桌。"""
         mine = self._seat(*key[:2], uid) if uid is not None else None
         return {'room': key[2] if key in self.rooms else 0, 'my_room': mine[2] if mine else 0,
-                'rooms': self._list(*key[:2]) if uid is not None and self._may_look((*key[:2], 0), uid) else []}
+                'rooms': self._list(*key[:2]) if uid is not None and self._may_look((*key[:2], 0), uid) else [],
+                **self._auto_fields(uid)}
 
     def _brief(self, game: str, cid: int) -> dict[str, Any]:
         """遊戲選單上的一行字。"""

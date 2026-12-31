@@ -5,17 +5,18 @@
 """
 from __future__ import annotations
 
-import asyncio
 import time
-from itertools import combinations
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
+from games import rummy_ai
 from games.board_base import BoardError, BoardGame, keep_seats
 
 COLORS = 'krbo'                                # 黑、紅、藍、橘
 COLOR_NAMES = {'k': '黑', 'r': '紅', 'b': '藍', 'o': '橘'}
 JOKER = 156
 HAND, OPEN, JOKER_COST = 14, 30, 30
+JOKER_KEEP = -150                              # 電腦：用一張鬼牌要能多放兩張以上才划算
+MOVE_SEC, LOOK_SEC = 0.5, 0.8                  # 電腦排牌：一張幾秒、排完停多久
 
 
 def color(t: int) -> str:
@@ -57,8 +58,9 @@ def read(tiles: list[int]) -> Optional[tuple[list[int], int]]:
 
 
 # ── 電腦：一個數字一個數字往上掃，記住每種顏色還沒收尾的順子有多長 ──
-def solve(must: list[int], hand: list[int], opening: bool = False, save: int = 8) -> Optional[tuple[list[list[int]], list[int]]]:
-    """must 全部要用掉，hand 盡量用：(排出來的每一組, 用掉的手牌)。排不出來是 None。opening = 破冰，比分數不比張數，save = 用一張鬼牌要多幾分才划算。"""
+def solve(must: list[int], hand: list[int], opening: bool = False, save: int = 8, wild: int = 55) -> Optional[tuple[list[list[int]], list[int]]]:
+    """must 全部要用掉，hand 盡量用：(排出來的每一組, 用掉的手牌)。排不出來是 None。opening = 破冰，比分數不比張數，save = 用一張鬼牌要多幾分才划算。
+    wild = 放下手上一張鬼牌算幾分(一般的牌是 100 + 數字)；負的 = 要多放好幾張才值得用。"""
     have = {}
     for own, tiles in ((0, must), (1, hand)):
         for t in tiles:
@@ -80,7 +82,7 @@ def solve(must: list[int], hand: list[int], opening: bool = False, save: int = 8
                         total = u + j
                         if total < short:
                             continue
-                        gain = (v * total if opening else (u - len(own)) * 100 + (u - len(own)) * v) - j * (save if opening else 45)
+                        gain = (v * total if opening else (u - len(own)) * 100 + (u - len(own)) * v) - j * (save if opening else 0)
                         for g in range(total - short + 1):
                             spare = total - g - short
                             keep = min(spare, long)
@@ -96,7 +98,7 @@ def solve(must: list[int], hand: list[int], opening: bool = False, save: int = 8
             key = (runs, jk)
             if key not in layer or layer[key][0] < sc:
                 layer[key] = (sc, (prev_layer, back), path)
-    ends = [(sc + (jk - j_must) * (0 if opening else 100), k) for k, (sc, *_) in layer.items() for jk in [k[1]]
+    ends = [(sc + (jk - j_must) * (0 if opening else wild), k) for k, (sc, *_) in layer.items() for jk in [k[1]]
             if jk >= j_must and all(x == 3 for r in k[0] for x in r)]
     if not ends:
         return None
@@ -141,37 +143,67 @@ def _build(steps, have, jokers, mine):
     return done, [t for s in done for t in s if t in mine]
 
 
-def plan(table: list[list[int]], hand: list[int], opened: bool, seconds: float = 0.8) -> Optional[list[list[int]]]:
-    """電腦要把桌面變成什麼樣子；沒得出就 None。一次最多拆兩組來重排，桌面才不會整個大風吹。"""
-    if not opened:
-        for save in (8, 0):                                      # 先試著省下鬼牌，不夠 30 分再用
-            got = solve([], hand, True, save)
-            if got and got[1] and sum(read(s)[1] for s in got[0]) >= OPEN:
-                return table + got[0]
+def plan(table: list[list[int]], hand: list[int], opened: bool, dry: bool = False, seconds: float = 2.0) -> Optional[list[list[int]]]:
+    """電腦要把桌面變成什麼樣子；沒得出就 None。整張桌子一起重排，找出這一手最多能放幾張(一樣多就放數字大的)。dry = 牌堆沒牌了，不用再留鬼牌。"""
+    if not opened:                                               # 破冰只能用手牌
+        got = solve(hand, []) or next((x for x in (solve([], hand, wild=JOKER_KEEP), solve([], hand, True, 8), solve([], hand, True, 0))
+                                       if x and x[1] and sum(read(s)[1] for s in x[0]) >= OPEN), None)
+        return table + got[0] if got and sum(read(s)[1] for s in got[0]) >= OPEN else None
+    every = [t for s in table for t in s]
+    if solve(every + hand, []):                                  # 全部放得下：直接贏
+        must = hand
+    else:
+        must = solve(every, hand, wild=55 if dry else JOKER_KEEP)[1]
+    if not must:
         return None
-    end, table, hand, moved = time.perf_counter() + seconds, [list(s) for s in table], list(hand), False
-    while hand:
-        best = None
-        for k in (0, 1, 2):
-            for pick in combinations(range(len(table)), k):
-                if time.perf_counter() > end:
-                    break
-                got = solve([t for i in pick for t in table[i]], hand)
-                if got and got[1]:
-                    score = sum(20 if t >= JOKER else 100 + num(t) for t in got[1]) - k
-                    if len(got[1]) == len(hand):
-                        score += 10_000
-                    if best is None or score > best[0]:
-                        best = (score, pick, got)
-            if best and k:
-                break
-        if not best or (min(best[2][1]) >= JOKER and len(best[2][1]) < len(hand)):          # 只放得下鬼牌：留著
+    # 要放哪幾張決定了，再看哪幾組其實不用拆，不要整桌大風吹
+    end, torn, sets = time.perf_counter() + seconds, list(range(len(table))), solve(every + must, [])[0]
+    for i in range(len(table)):
+        if time.perf_counter() > end:
             break
-        _, pick, (sets, used) = best
-        table = [s for i, s in enumerate(table) if i not in pick] + sets
-        hand = [t for t in hand if t not in used]
-        moved = True
-    return table if moved else None
+        less = [x for x in torn if x != i]
+        got = solve([t for x in less for t in table[x]] + must, [])
+        if got:
+            torn, sets = less, got[0]
+    return _settle([s if i not in torn else [] for i, s in enumerate(table)], table, sets)
+
+
+def _settle(keep: list[list[int]], table: list[list[int]], sets: list[list[int]]) -> list[list[int]]:
+    """重排過的每一組放回跟它最像的舊位置，其他的接在後面：牌移動得最少。"""
+    out, rest = [list(s) for s in keep], list(sets)
+    pairs = sorted(((len(set(s) & set(x)), i, k) for i, s in enumerate(table) if not keep[i] for k, x in enumerate(sets)), key=lambda p: -p[0])
+    for same, i, k in pairs:
+        if same and not out[i] and sets[k] in rest:
+            out[i] = sets[k]
+            rest.remove(sets[k])
+    return [s for s in out if s] + rest
+
+
+def steps(old: list[list[int]], new: list[list[int]]) -> list[tuple[int, list[list[int]]]]:
+    """從 old 排成 new，一次搬一張：[(搬哪張, 搬完的桌面)]，最後一個就是 new。中間會有湊不成的組。"""
+    spots = [list(s) for s in old]                               # 前面是舊的組(每組找一個最像的目標)，後面是新開的
+    goal: dict[int, int] = {}                                    # 目標第幾組 → 放在哪個位置
+    for same, i, k in sorted(((len(set(s) & set(x)), i, k) for i, s in enumerate(old) for k, x in enumerate(new)), key=lambda p: -p[0]):
+        if same and k not in goal and i not in goal.values():
+            goal[k] = i
+    for k in range(len(new)):
+        if k not in goal:
+            goal[k] = len(spots)
+            spots.append([])
+    was, out = {t for s in old for t in s}, []
+    for k, want in sorted(enumerate(new), key=lambda x: any(t not in was for t in x[1])):      # 先搬桌上的，再從手上放
+        spot = spots[goal[k]]
+        for t in sorted((t for t in want if t not in spot), key=lambda t: t not in was):
+            for s in spots:
+                if t in s:
+                    s.remove(t)
+            at = want.index(t)
+            near = next((spot.index(x) + 1 for x in reversed(want[:at]) if x in spot), None)
+            spot.insert(near if near is not None else next((spot.index(x) for x in want[at + 1:] if x in spot), len(spot)), t)
+            out.append((t, [list(s) for s in spots if s]))
+    if out:
+        out[-1] = (out[-1][0], [list(s) for s in new])
+    return out
 
 
 class RummyGame(BoardGame):
@@ -179,6 +211,8 @@ class RummyGame(BoardGame):
     MIN, MAX = 2, 6
     OPTIONS = {'time': ('90', '60', '120', '180')}
     seating = classmethod(keep_seats)
+
+    show: Optional[tuple[int, list[list[int]]]] = None      # 電腦正在排的桌面(剛搬哪張, 桌面)，只給人看，不存檔
 
     def setup(self):
         n = len(self.players)
@@ -206,6 +240,7 @@ class RummyGame(BoardGame):
 
     # ── 動作 ──
     def do_turn(self, seat: int, a: dict):
+        self.show = None
         if 'table' in a:
             self._play(seat, a['table'])
         elif a.get('draw') is True or a.get('pass') is True:
@@ -302,13 +337,15 @@ class RummyGame(BoardGame):
         s, me, w = self.s, self.seat_of(uid), self.pending
         over = self.phase == 'gameover'
         mine = self.players[me] if me is not None else None
+        laid = {t for x in self.show[1] for t in x} if self.show else set()
         return {
             'key': self.KEY, 'phase': self.phase, 'step_seq': self.step_seq, 'me': me, 'options': s['options'],
-            'players': [{'uid': str(p['uid']), 'name': p['name'], 'seat': i, 'bot': self.is_bot(i), 'n': len(p['hand']), 'opened': p['opened'],
+            'players': [{'uid': str(p['uid']), 'name': p['name'], 'seat': i, 'bot': self.is_bot(i), 'n': len(set(p['hand']) - laid), 'opened': p['opened'],
                          'active': bool(w and i in w['seats']), 'hand': [face(t) for t in sorted(p['hand'])] if over else None}
                         for i, p in enumerate(self.players)],
             'hand': [face(t) for t in mine['hand']] if mine else [], 'opened': bool(mine and mine['opened']), 'drew': mine['drew'] if mine else None,
-            'table': [[face(t) for t in x] for x in s['table']], 'fresh': s['fresh'], 'left': len(s['pool']), 'acts': s['acts'],
+            'table': [[face(t) for t in x] for x in s['table']], 'fresh': s['fresh'],
+            'show': {'t': self.show[0], 'table': self.show[1]} if self.show else None, 'left': len(s['pool']), 'acts': s['acts'],
             'pending': {'kind': w['kind'], 'seats': w['seats'], 'mine': me in w['seats']} if w else None,
             'event': s['event'], 'winners': s['winners'], 'win_text': s['win_text'], 'result': s['result'], 'logs': s['logs'][-40:],
         }
@@ -319,11 +356,22 @@ class RummyGame(BoardGame):
 
     async def think(self, seat: int) -> dict[str, Any]:
         p = self.players[seat]
-        return self._answer(await asyncio.to_thread(plan, [list(x) for x in self.s['table']], list(p['hand']), p['opened']))
+        return self._answer(await rummy_ai.ask(self.s['table'], p['hand'], p['opened'], not self.s['pool']))
+
+    def unrehearse(self):
+        self.show = None
+
+    def rehearse(self, seat: int, action: dict[str, Any]) -> Iterator[float]:
+        if 'table' not in action:
+            return
+        moves = steps(self.s['table'], action['table'])
+        room = (self.remaining if self.remaining is not None else 60) - LOOK_SEC - 5      # 牌很多也不能排到超時
+        for i, self.show in enumerate(moves):
+            yield min(MOVE_SEC, max(0, room) / len(moves)) + (LOOK_SEC if i == len(moves) - 1 else 0)
 
     def bot_action(self, seat: int) -> dict[str, Any]:
         p = self.players[seat]
-        return self._answer(plan(self.s['table'], p['hand'], p['opened']))
+        return self._answer(plan(self.s['table'], p['hand'], p['opened'], not self.s['pool']))
 
     @staticmethod
     def _answer(table: Optional[list[list[int]]]) -> dict[str, Any]:

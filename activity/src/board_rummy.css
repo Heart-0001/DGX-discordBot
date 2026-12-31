@@ -33,6 +33,7 @@
 .rk-felt { min-height: 0; overflow: auto; border-radius: 16px; background: #511d2c url(board_art/rk_bg.webp) center / cover; box-shadow: inset 0 0 0 2px var(--line); overscroll-behavior: contain; }
 .rk-sets { min-height: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: flex-start; gap: calc(var(--tw) * .28) calc(var(--tw) * .26); padding: 10px 10px 14px; }
 .rk-set { position: relative; display: flex; gap: 2px; padding: calc(var(--tw) * .1); border-radius: calc(var(--tw) * .2); background: rgba(0, 0, 0, .28); outline: 2px solid transparent; outline-offset: -1px; }
+.rk-felt .rk-t.is-moving { z-index: 2; outline: 3px solid #ffd45c; outline-offset: 1px; }
 .rk-set.is-bad { background: rgba(255, 112, 67, .24); outline: 2px dashed #ff9166; }
 .rk-set.is-lock { opacity: .48; }
 .rk-set.is-target { outline: 2px dashed #9fe3ff; cursor: pointer; }

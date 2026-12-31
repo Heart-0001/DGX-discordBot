@@ -22,11 +22,13 @@ let funSeq = 0;
 const frHandlers = { push: null, auth: null, conn: null };
 const frPending = new Map();    // id → {resolve, reject, timer}
 let frSeq = 0;
+let emoteHandler = null;
 export const isMock = MOCK;
 export const clock = { skew: 0 };      // 伺服器時間 - 這台的時間(秒)，每次收到桌遊狀態就校正；倒數都要加上它，電腦時間不準也不會亂
 export const getMe = () => (MOCK ? '測試員' : me);
 export function onFun(h) { Object.assign(funHandlers, h); }
 export function onFrontier(h) { Object.assign(frHandlers, h); }
+export function onEmote(fn) { emoteHandler = fn; }
 
 // 送一個荒野槍聲 op，回傳 RoomView；失敗 / 逾時 reject(Error)
 export function sendFrontier(op, args = {}) {
@@ -169,6 +171,7 @@ function connect() {
     else if (m.type === 'board-push') { if (bdHandlers.push) bdHandlers.push(m.game, m.data); }
     else if (m.type === 'frontier') frReply(m);
     else if (m.type === 'frontier-push') { if (frHandlers.push) frHandlers.push(m.data); }
+    else if (m.type === 'emote') { if (emoteHandler) emoteHandler(m); }
     else if (m.type === 'celebrate') { if (funHandlers.celebrate) funHandlers.celebrate(m); }
     else if (m.type === 'queue') { queue = m; renderQueue(); }
     else if (m.type === 'react') floatEmoji(m.emoji, m.name);
@@ -219,7 +222,7 @@ function floatEmoji(emoji, name) {
   layer.appendChild(el);
 }
 
-function toast(text, ok = true) {
+export function toast(text, ok = true) {
   const t = $('toast');
   t.textContent = text;
   t.className = `show ${ok ? 'ok' : 'bad'}`;

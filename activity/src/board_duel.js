@@ -152,7 +152,7 @@ function whoHtml(g, seat) {
   const run = p.active && p.left !== null;
   const won = g.result && g.result.winner === seat;
   const state = won ? '🏆 獲勝' : p.active ? (seat === g.me ? '輪到你' : p.bot ? '電腦想棋中…' : '思考中…') : '';
-  return `<div class="du-who${p.active ? ' is-active' : ''}${won ? ' is-won' : ''}">${piece(g.key, seat ? 'k' : 'K', 'du-badge')}
+  return `<div class="du-who${p.active ? ' is-active' : ''}${won ? ' is-won' : ''}" data-uid="${esc(p.uid)}">${piece(g.key, seat ? 'k' : 'K', 'du-badge')}
     <div class="du-name"><b>${p.bot ? '🤖 ' : ''}${esc(p.name)}</b><span class="du-side-t">${p.side}</span><span class="du-took">${piles.map((x) => (g.key === 'chess' ? `<span>${x.map((c) => piece(g.key, c)).join('')}</span>` : `<span>${piece(g.key, x[0])}${x.length > 1 ? `<i>${x.length}</i>` : ''}</span>`)).join('')}${plus > 0 ? `<em>+${plus}</em>` : ''}</span></div>
     ${p.left === null ? `<span class="du-state">${state}</span>` : `<span class="du-clock" data-left="${p.left}"${run ? ' data-run="1"' : ''}></span>`}</div>`;
 }

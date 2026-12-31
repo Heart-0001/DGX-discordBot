@@ -42,7 +42,7 @@ function seatHtml(g, p, i, n) {
   // 自己在正下方，其他人順時針排在橢圓上
   const a = ((90 + (i * 360) / n) * Math.PI) / 180;
   const pos = `--x:${(50 + 42 * Math.cos(a)).toFixed(2)}%;--y:${(50 + 37.5 * Math.sin(a)).toFixed(2)}%`;
-  return `<button class="dk-seat${p.on_team ? ' is-team' : ''}${picked ? ' is-picked' : ''}${can ? ' is-can' : ''}${face && p.evil ? ' is-evil' : ''}" style="${pos}" data-act="seat" data-seat="${p.seat}" data-k="s${p.seat}"${can ? '' : ' disabled'}>
+  return `<button class="dk-seat${p.on_team ? ' is-team' : ''}${picked ? ' is-picked' : ''}${can ? ' is-can' : ''}${face && p.evil ? ' is-evil' : ''}" style="${pos}" data-act="seat" data-seat="${p.seat}" data-uid="${esc(p.uid)}" data-k="s${p.seat}"${can ? '' : ' aria-disabled="true"'}>
     <span class="dk-face">${face ? art(`dk_${p.role}`, p.emoji) : art('dk_back', '🎴')}${p.leader ? '<span class="dk-crown" title="隊長">👑</span>' : ''}${p.mirror ? '<span class="dk-mir" title="拿著真言鏡">🪞</span>' : ''}
       ${vote === null ? '' : `<span class="dk-vote ${vote ? 'yes' : 'no'}" title="上次投票">${vote ? '贊' : '反'}</span>`}${wait ? '<span class="dk-st">…</span>' : done ? '<span class="dk-st ok">✓</span>' : ''}${tag ? `<em class="dk-tag ${tag[1]}">${tag[0]}</em>` : ''}</span>
     <b>${esc(p.name)}</b></button>`;
@@ -136,6 +136,7 @@ export const dusk = {
       case 'ready': act({}); break;
       case 'seat': {
         const i = Number(d.seat);
+        if (!selectable(g)(i)) break;
         if (p.kind === 'propose') {
           const t = ui.team || [];
           if (t.includes(i)) ui.team = t.filter((x) => x !== i);
@@ -154,7 +155,7 @@ export const dusk = {
   },
 
   result(g) {
-    return `<div class="dk-reveal" style="--n:${g.players.length}">${g.players.map((p) => `<div class="${p.evil ? 'is-evil' : ''}${g.winners.includes(p.seat) ? ' is-win' : ''}">${art(`dk_${p.role}`, p.emoji)}<b>${esc(p.name)}</b><span>${p.role_name}</span>${g.shot === p.seat ? '<em>🗡️ 被指認</em>' : ''}</div>`).join('')}</div>
+    return `<div class="dk-reveal" style="--n:${g.players.length}">${g.players.map((p) => `<div class="${p.evil ? 'is-evil' : ''}${g.winners.includes(p.seat) ? ' is-win' : ''}" data-uid="${esc(p.uid)}">${art(`dk_${p.role}`, p.emoji)}<b>${esc(p.name)}</b><span>${p.role_name}</span>${g.shot === p.seat ? '<em>🗡️ 被指認</em>' : ''}</div>`).join('')}</div>
       <div class="bd-card dk-log"><h3>投票紀錄</h3>${historyHtml(g)}</div>`;
   },
 };

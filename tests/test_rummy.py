@@ -1,6 +1,7 @@
 """拉密：組合、破冰、重排、鬼牌、結束和計分。整局的獨立裁判在 tools/new3/ref_rummy。"""
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 from itertools import combinations
@@ -8,7 +9,7 @@ from itertools import combinations
 import pytest
 
 from games.board_base import BoardError
-from games.rummy import COLORS, JOKER, RummyGame, color, num, plan, read, worth
+from games.rummy import COLORS, JOKER, RummyGame, color, num, plan, read, steps, worth
 
 
 def T(text):
@@ -156,3 +157,59 @@ def test_opening_player_cannot_shift_a_joker():
 def test_bot_does_not_miss_these():
     assert plan([T('k2 r2 b2 o2'), T('k3 k4 k5')], T('k1 o12'), True)            # 要拆兩組才放得下 1
     assert plan([], T('k7 r7 b7 o7 o1 o2 J'), False)                             # 不用鬼牌就湊不到 30 分
+
+
+def test_bot_rearranges_more_than_two_sets():
+    # 要動三組：拿走 k4 之後 k5 k6 要靠 k7 補，k7 在另一組
+    table = [T('r1 r2 r3 r4'), T('k4 k5 k6'), T('k7 r7 b7 o7')]
+    new = plan(table, T('o4'), True)
+    assert new and sorted(map(sorted, new)) == sorted(map(sorted, [T('r1 r2 r3'), T('k5 k6 k7'), T('r7 b7 o7'), T('r4 k4 o4')]))
+
+
+def test_bot_leaves_other_sets_alone():
+    table = [T('o7 o8 o9'), T('r3 r4 r5'), T('k9 r9 b9')]
+    assert plan(table, T('r6 k1'), True) == [T('o7 o8 o9'), T('r3 r4 r5 r6'), T('k9 r9 b9')]
+
+
+def test_bot_keeps_the_joker_until_it_matters():
+    table = [T('r3 r4 r5')]
+    assert plan(table, T('J k1'), True) is None                                  # 只放得下鬼牌：留著
+    assert plan(table, T('J k1'), True, True)                                    # 牌堆沒牌了：能放就放
+    assert sum(map(len, plan(table, T('J r6'), True))) == 5                      # 全部放得下就直接贏
+
+
+def test_steps_move_one_tile_at_a_time():
+    rng, n = random.Random(5), 0
+    g = RummyGame([(i + 1, f'P{i}') for i in range(4)], {}, random.Random(5))
+    while g.phase != 'gameover' and n < 60:
+        seat = g.pending['seats'][0]
+        a, before = g.bot_action(seat), [list(x) for x in g.s['table']]
+        if 'table' in a:
+            moves, prev = steps(before, a['table']), {t for x in before for t in x}
+            assert moves[-1][1] == a['table']
+            for t, table in moves:
+                now = [x for s in table for x in s]
+                assert len(now) == len(set(now)) and prev <= set(now) <= prev | {t}
+                prev = set(now)
+            n += 1
+        g.act(seat + 1, a)
+    assert n > 5
+
+
+def test_rehearse_shows_the_moves_and_stays_out_of_the_save():
+    g = mk(['r6 r7 k9', 'k2'], ['r3 r4 r5'])
+    saved, waits, seen = json.dumps(g.to_dict()), [], []
+    for wait in g.rehearse(0, {'table': [T('r3 r4 r5 r6 r7')]}):
+        waits.append(wait)
+        v = g.view(1002)
+        seen.append(([len(x) for x in v['show']['table']], v['players'][0]['n']))
+    assert seen == [([4], 2), ([5], 1)] and waits[0] == 0.5 and json.dumps(g.to_dict()) == saved
+    lay(g, 0, 'r3 r4 r5 r6 r7')
+    assert g.view(1002)['show'] is None
+    g.remaining = 8                                                              # 快沒時間了：排快一點
+    assert sum(g.rehearse(1, {'table': [T('r3 r4 r5 r6 r7'), T('k2')]})) < 4
+
+
+def test_think_in_another_process():
+    g = mk(['r6 k9', 'k2'], ['r3 r4 r5'])
+    assert asyncio.run(g.think(0)) == {'table': [T('r3 r4 r5 r6')]}

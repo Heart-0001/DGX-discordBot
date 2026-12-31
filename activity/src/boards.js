@@ -17,6 +17,7 @@ import { lockPortrait } from './phone.js';
 import { isBad, picBack, picFailed } from './pic.js';
 import { briefText, homeButton, hostOf, listHtml, tracker } from './rooms.js';
 import { bellHtml, turn } from './turn_alert.js';
+import { attachEmote, closeEmote, emoteBtnHtml, setMyUid, syncEmote } from './emote.js';
 
 export const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,7 +63,7 @@ let uiSeq = null;
 const $ = (sel) => panel.querySelector(sel);
 
 const MOVES = new Set(['new', 'join', 'leave', 'disband']);        // 做完會換到另一桌
-const QUICK = new Set(['options', 'add_bot', 'remove_bot']);      // 大廳的這幾個可以連點，後端照順序做
+const QUICK = new Set(['options', 'add_bot', 'remove_bot', 'auto']);      // 大廳的這幾個可以連點，後端照順序做
 export async function send(op, args = {}, game = cur, rush = false) {
   if (busy && !rush && !QUICK.has(op)) return;
   busy = true;
@@ -93,6 +94,7 @@ function apply(key, v, mine = false) {
   T[key].take(v, mine);
   const seat = T[key].seat;
   v = views[key] = T[key].view;
+  if (v.my_uid) setMyUid(v.my_uid);
   if (v.now) clock.skew = v.now - Date.now() / 1000;
   const sig = JSON.stringify({ ...v, now: 0 });
   if (sig === lastSig[key] && cur === key && !panel.querySelector('.bd-loading')) return;
@@ -129,7 +131,7 @@ function banner(ev) {
   bannerTimer = setTimeout(() => { el.hidden = true; }, 2600);
 }
 
-const isMine = (v) => v.status === 'playing' && !!v.game?.pending?.mine && !v.away;
+const isMine = (v) => v.status === 'playing' && !!v.game?.pending?.mine && !v.away && !v.auto;
 const secsTo = (deadline) => deadline - Date.now() / 1000 - clock.skew;
 function badge() {
   fab?.classList.toggle('bd-ping', !cur && Object.values(T).some((t) => t.seat && isMine(t.seat)));
@@ -145,6 +147,10 @@ export function render() {
   const name = $('.bd-name');
   if (name.dataset.of !== cur) { name.dataset.of = cur; name.innerHTML = `${art(`${G.art}_logo`, G.icon)}<span>${G.name}</span>`; }
   $('.bd-disband').hidden = !v?.can_disband;
+  const ab = $('.bd-auto-btn');
+  ab.hidden = !v?.can_auto;
+  ab.setAttribute('aria-pressed', String(!!v?.auto));
+  ab.classList.toggle('is-on', !!v?.auto);
   const back = v?.room ? '房間列表' : '桌遊選單';
   const hubBtn = $('.bd-head [data-ui="hub"]');
   hubBtn.title = `回${back}`;
@@ -172,12 +178,13 @@ export function render() {
     if (e) { e.scrollTop = t; e.scrollLeft = l; }
   }
   if (v?.game) G.after?.(panel, v.game);
+  syncEmote(panel);
   if (focus) panel.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   tick();
 }
 
 const awayHtml = (v) => (v.paused ? `<div class="bd-away"><p>玩的人都離開了，牌局先暫停。</p>${v.can_disband ? '<button class="bd-btn bd-pri" data-op="disband">收掉這桌</button>' : ''}</div>`
-  : v.away ? '<div class="bd-away"><p>你太久沒動作，現在由電腦代打。</p><button class="bd-btn bd-pri" data-op="join">我回來了</button></div>' : '');
+  : v.away && !v.auto ? '<div class="bd-away"><p>你太久沒動作，現在由電腦代打。</p><button class="bd-btn bd-pri" data-op="join">我回來了</button></div>' : '');
 
 /** 輪到我時手牌上方的倒數條；total = 這一步剛開始時剩幾秒 */
 export function timeBar(v) {
@@ -189,7 +196,7 @@ export function timeBar(v) {
 
 function memberHtml(m, v, i) {
   const rate = m.games ? `${m.games} 場 ${m.wins} 勝${m.draws ? ` ${m.draws} 和` : ''}，勝率 ${Math.round((m.wins * 100) / m.games)}%` : m.bot ? '電腦玩家' : '還沒有紀錄';
-  return `<li><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name)}${m.uid === v.my_uid ? '（你）' : ''}</span>
+  return `<li data-uid="${esc(m.uid)}"><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name)}${m.uid === v.my_uid ? '（你）' : ''}</span>
     ${m.uid === v.host ? '<span class="bd-chip">房主</span>' : ''}<span class="bd-rate">${rate}</span>${v.members.some((x) => x.total) ? `<span class="bd-total" title="這一桌的累計分數">${signed(m.total)}</span>` : ''}</li>`;
 }
 
@@ -281,6 +288,7 @@ function openGame(key) {
   refresh(key);
 }
 function closePanel() {
+  closeEmote(panel);
   if (cur) { sendBoard(cur, 'watch', { on: false }).catch(() => {}); T[cur].at = 'auto'; }
   panel.hidden = true;
   cur = null;
@@ -312,6 +320,7 @@ function onClick(ev) {
   if ('roomNew' in t.dataset) { send('new'); return; }
   const u = t.dataset.ui;
   if (u === 'rules') { openRules(cur); return; }
+  if (u === 'auto') { send('auto', { on: !views[cur]?.auto }); return; }
   if (u === 'peek') { ui.peek = !ui.peek; render(); return; }
   if (u === 'close') { closePanel(); return; }
   if (u === 'hub') { if (views[cur]?.room) go(0); else { openHub(); closePanel(); } return; }
@@ -337,12 +346,24 @@ export function initBoards(openKey = '') {
   panel.hidden = true;
   panel.innerHTML = `<div class="bd-bg" aria-hidden="true"></div>
     <header class="bd-head"><button class="bd-btn bd-quiet" data-ui="hub" title="回桌遊選單" aria-label="回桌遊選單">‹<span>&nbsp;桌遊</span></button><b class="bd-name"></b><span class="bd-sub"></span>
-      <span class="bd-timer" hidden></span><button class="bd-btn bd-pri bd-home" hidden></button><button class="bd-btn bd-quiet bd-disband" data-ui="disband" hidden>解散</button>${bellHtml('bd-btn bd-quiet')}
+      <span class="bd-timer" hidden></span><button class="bd-btn bd-pri bd-home" hidden></button><button class="bd-btn bd-quiet bd-disband" data-ui="disband" hidden>解散</button><button class="bd-btn bd-quiet bd-auto-btn" data-ui="auto" aria-pressed="false" title="電腦代打" aria-label="電腦代打" hidden>🤖<span>&nbsp;代打</span></button>${emoteBtnHtml('bd-btn bd-quiet')}${bellHtml('bd-btn bd-quiet')}
       <button class="bd-btn bd-quiet" data-ui="rules" aria-label="規則">📖<span>&nbsp;規則</span></button><button class="bd-btn bd-quiet" data-ui="close" aria-label="關閉">✕</button></header>
     <div class="bd-err" role="alert" hidden></div><div class="bd-body"></div>
     <div class="bd-modal-wrap" hidden></div><button class="bd-btn bd-pri bd-back" data-ui="peek" hidden>回到選擇</button>
     <div class="bd-banner" role="status" hidden></div>`;
   document.body.append(hub, panel);
+  attachEmote(panel, {
+    getCtx: () => ({
+      visible: !panel.hidden && !!cur,
+      game: cur,
+      room: views[cur]?.room || 0,
+      myUid: views[cur]?.my_uid || null,
+      loggedIn: !!views[cur]?.logged_in,
+    }),
+    send: (room, to, emoji) => {
+      if (cur) sendBoard(cur, 'emote', { room, to, emoji }).catch(() => {});
+    },
+  });
   for (const el of [hub, panel]) {
     el.addEventListener('error', (ev) => {
       if (ev.target.tagName !== 'IMG') return;

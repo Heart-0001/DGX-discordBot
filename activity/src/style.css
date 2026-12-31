@@ -185,7 +185,7 @@ button:disabled { opacity: .35; cursor: not-allowed; }
   10% { transform: translate(0, -20px) scale(1.1); opacity: 1; }
   100% { transform: translate(var(--drift), -70vh) scale(1); opacity: 0; }
 }
-#toast { position: fixed; left: 50%; bottom: 58px; z-index: 8; max-width: min(520px, 86vw); padding: 8px 14px; border-radius: 10px; font-size: 13px;
+#toast { position: fixed; left: 50%; bottom: 58px; z-index: 30; max-width: min(520px, 86vw); padding: 8px 14px; border-radius: 10px; font-size: 13px;
   background: rgba(0, 0, 0, .75); backdrop-filter: blur(10px); opacity: 0; transform: translate(-50%, 6px); transition: opacity .25s, transform .25s;
   pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }

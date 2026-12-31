@@ -9,13 +9,15 @@ let sortBy = 'color';
 let felt = 60;                                              // 桌上牌的寬(單位)；重畫時沿用，牌才不會先大後小
 let done = null;                                            // 演過動畫的最後一件事
 let drag = null;
+let spots = new Map();                                      // 牌 → 上次畫在哪(相對於桌面)，電腦搬牌時從那裡滑過去
+let shown = null;                                           // 正在演的那一步；剛演完的那一手不用再飛一次
 let get = () => null;
 
 const who = (g, seat) => (seat === g.me ? '你' : esc(g.players[seat].name));
-const myTurn = (g) => !!g.pending?.mine;
+const myTurn = (g) => !!g.pending?.mine && !g.show;           // show = 電腦(含代打)正在一張一張排
 const tableIds = (g) => g.table.map((s) => s.map((f) => f[0]));
 const handIds = (g) => g.hand.map((f) => f[0]);
-const draft = (g) => ui.draft || tableIds(g);
+const draft = (g) => g.show?.table || ui.draft || tableIds(g);
 const sel = () => ui.sel || [];
 const shape = (sets) => JSON.stringify(sets.map((s) => [...s].sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]));
 const dirty = (g) => !!ui.draft && shape(ui.draft) !== shape(tableIds(g));
@@ -98,7 +100,7 @@ function seatsHtml(g, v) {
     const last = g.acts.findLast((a) => a.seat === p.seat);
     const did = !last ? '' : last.do === 'play' ? `${last.open ? '破冰，' : ''}放了 ${last.n} 張` : last.do === 'draw' ? '抽了 1 張' : '沒出牌';
     const total = v.members.find((m) => m.uid === p.uid)?.total || 0;
-    return `<li class="rk-seat${p.active ? ' is-active' : ''}" data-seat="${p.seat}">
+    return `<li class="rk-seat${p.active ? ' is-active' : ''}" data-seat="${p.seat}" data-uid="${esc(p.uid)}">
       <b class="rk-name">${p.bot ? '🤖 ' : ''}${esc(p.name)}</b><strong class="rk-n">${p.n}<small>張</small></strong>
       <span class="rk-info"><em class="${p.opened ? 'is-open' : ''}">${p.opened ? '已破冰' : '未破冰'}</em><small>${p.active ? '出牌中' : did || (total ? `累計 ${signed(total)}` : '')}</small></span></li>`;
   }).join('')}</ol>`;
@@ -110,11 +112,11 @@ function setsHtml(g, j) {
   const mine = myTurn(g);
   const sets = j.sets.map((s, i) => {
     const lock = mine && locked(g, s);
-    const bad = !j.reads[i];
+    const bad = !g.show && !j.reads[i];
     const target = mine && picked.size && !lock && !s.every((t) => picked.has(t));
     const tiles = s.map((t) => {
-      const cls = `${fresh.has(t) ? 'is-fresh' : ''}${!j.before.has(t) ? ' is-mine' : ''}${picked.has(t) ? ' is-sel' : ''}${mine && !lock ? ' is-drag' : ''}`.trim();
-      return tileHtml(t, mine ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}"` } : { cls });
+      const cls = `${fresh.has(t) ? 'is-fresh' : ''}${!j.before.has(t) ? ' is-mine' : ''}${picked.has(t) ? ' is-sel' : ''}${mine && !lock ? ' is-drag' : ''}${g.show?.t === t ? ' is-moving' : ''}`.trim();
+      return tileHtml(t, mine ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}"` } : { cls, attr: `data-t="${t}" aria-label="${tileName(t)}"` });
     }).join('');
     return `<div class="rk-set${bad ? ' is-bad' : ''}${lock ? ' is-lock' : ''}${target ? ' is-target' : ''}" data-g="${i}"${mine ? ' data-act="group" data-any' : ''}>${tiles}${bad ? `<span class="rk-flag">${s.length < 3 ? '不到 3 張' : '湊不成'}</span>` : ''}</div>`;
   }).join('');
@@ -139,7 +141,7 @@ function handHtml(g, j) {
   const tall = n <= 24 ? 8 : n <= 36 ? 9 : 10;                                  // 手機：一排 8–10 張
   const tiles = ids.map((t) => {
     const cls = `${t === g.drew ? 'is-drew' : ''}${picked.has(t) ? ' is-sel' : ''}${mine ? ' is-drag' : ''}`.trim();
-    return tileHtml(t, mine ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}${t === g.drew ? '，剛抽到' : ''}"` } : { cls });
+    return tileHtml(t, mine ? { tag: 'button', cls, attr: `data-act="tile" data-any data-t="${t}" data-k="t${t}" aria-label="${tileName(t)}${t === g.drew ? '，剛抽到' : ''}"` } : { cls, attr: `data-t="${t}" aria-label="${tileName(t)}"` });
   }).join('');
   return `<div class="rk-hand" data-rows="${Math.ceil(n / tall)}"><div class="rk-tiles" style="--cols:${wide};--pcols:${tall}">${tiles || '<p>手牌都放上桌了</p>'}</div></div>`;
 }
@@ -149,6 +151,7 @@ function tipHtml(g, j) {
   if (!myTurn(g)) {
     const cur = g.players[g.pending.seats[0]];
     const next = g.me !== null && (cur.seat + 1) % g.players.length === g.me;
+    if (g.show) return `<p class="rk-tip"><span class="rk-wait">${cur.seat === g.me ? '電腦正在替你排牌' : `${esc(cur.name)} 正在排牌`}</span></p>`;
     return `<p class="rk-tip"><span class="rk-wait">等 ${esc(cur.name)} 出牌${next ? '，下一個就是你' : ''}</span>${g.me !== null && !g.opened ? `<span>你還沒破冰(${OPEN} 分)</span>` : ''}</p>`;
   }
   const picked = sel();
@@ -208,7 +211,7 @@ function animate(panel, g, a) {
   if (a.do === 'play' && seat) {
     const [x, y] = mid(seat);
     g.fresh.forEach((t, i) => {
-      const el = panel.querySelector(`.rk-felt [data-t="${t}"], .rk-felt .is-fresh[aria-label="${tileName(t)}"]`);
+      const el = panel.querySelector(`.rk-felt [data-t="${t}"]`);
       if (!el?.offsetWidth) return;
       const [tx, ty] = mid(el);
       el.animate([{ transform: `translate(${x - tx}px, ${y - ty}px) scale(.6)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }],
@@ -228,6 +231,36 @@ function animate(panel, g, a) {
         { duration: 420, easing: 'ease-in-out', fill: 'both' }).onfinish = () => el.remove();
     }
   }
+}
+
+/** 電腦一張一張搬牌：位置變了的牌從舊位置滑過來，剛從手上拿出來的從那個人的座位(或自己的手牌)飛過來 */
+function slide(panel, g) {
+  const list = panel.querySelector('.rk-sets');
+  if (!list?.clientWidth) return;
+  const step = g.show ? `${g.step_seq}:${JSON.stringify(g.show.table)}` : null;
+  const box = panel.querySelector('.rk-felt');
+  const hot = step && step !== shown && list.querySelector('.is-moving');
+  if (hot) {                                                // 桌面捲得動時，跟著搬的那張走
+    const a = hot.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
+  }
+  const o = list.getBoundingClientRect();
+  const now = new Map([...panel.querySelectorAll('.rk-felt [data-t], .rk-hand [data-t]')].map((el) => {
+    const [x, y] = mid(el);
+    return [Number(el.dataset.t), [x - o.left, y - o.top, el]];
+  }));
+  if (hot && !calm()) {
+    const seat = panel.querySelector(`.rk-seat[data-seat="${g.pending?.seats[0]}"]`);
+    const home = seat && mid(seat);
+    for (const [t, [x, y, el]] of now) {
+      const from = spots.get(t) || (t === g.show.t && home ? [home[0] - o.left, home[1] - o.top] : null);
+      if (from && Math.hypot(from[0] - x, from[1] - y) > 2) {
+        el.animate([{ transform: `translate(${from[0] - x}px, ${from[1] - y}px)` }, { transform: 'none' }], { duration: t === g.show.t ? 380 : 220, easing: 'cubic-bezier(.3, .7, .3, 1)' });
+      }
+    }
+  }
+  spots = now;
+  if (step) shown = step;
 }
 
 // ── 拖曳 ──
@@ -315,7 +348,7 @@ function onUp(ev) {
 }
 
 export const rummy = {
-  opened() { done = null; felt = 60; },
+  opened() { done = null; felt = 60; spots = new Map(); shown = null; },
   sub: (g) => (!g.pending ? '' : g.pending.mine ? '輪到你' : `輪到 ${g.players[g.pending.seats[0]].name}`),
 
   init(panel, getG) {
@@ -354,8 +387,10 @@ export const rummy = {
     endDrag();
     fit(panel);
     const last = g.acts.at(-1)?.id || 0;
-    if (done !== null && last > done && last - done < 4 && panel.clientWidth) for (const a of g.acts) if (a.id > done) animate(panel, g, a);
+    if (done !== null && last > done && last - done < 4 && panel.clientWidth) for (const a of g.acts) if (a.id > done && !(a.do === 'play' && shown)) animate(panel, g, a);
+    if (last !== done) shown = null;
     done = last;
+    slide(panel, g);
   },
 
   click(d, g) {
@@ -399,7 +434,7 @@ export const rummy = {
     return `<ol class="rk-result" data-n="${rows.length}">${rows.map((x) => {
       const p = g.players[x.seat];
       const note = !x.left ? '出完了' : `剩 ${x.left} 張，手上 ${x.sum} 分${win.has(x.seat) ? '(最少)' : ''}`;
-      return `<li class="${win.has(x.seat) ? 'is-win' : ''}${x.seat === g.me ? ' is-me' : ''}">
+      return `<li class="${win.has(x.seat) ? 'is-win' : ''}${x.seat === g.me ? ' is-me' : ''}" data-uid="${esc(p.uid)}">
         <div class="rk-who"><b>${win.has(x.seat) ? '<i>🏆</i>' : ''}<span>${p.bot ? '🤖 ' : ''}${esc(p.name)}</span>${x.seat === g.me ? '<em>（你）</em>' : ''}</b><small>${note}</small></div>
         <div class="rk-left">${sortHand((p.hand || []).map((f) => f[0])).map((t) => tileHtml(t)).join('')}</div>
         <div class="rk-pts"><strong>${signed(x.points)}</strong><small>累計 ${signed(total(x.seat))}</small></div></li>`;

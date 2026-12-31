@@ -87,7 +87,33 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .rm-row > :last-child { flex: none; min-width: 104px; }
 .bd-room { flex: 1; min-width: 0; display: flex; white-space: pre; } .bd-room > span { overflow: hidden; text-overflow: ellipsis; } .bd-card h3 small { flex: none; margin-left: 14px; color: var(--dim); font-size: 19px; font-variant-numeric: tabular-nums; } .bd-card h3 .bd-btn { flex: none; margin-left: 8px; }
 .bd-panel .bd-head .bd-home { min-height: 40px; padding: 4px 16px; font-size: 16px; white-space: nowrap; } .bd-home.is-turn { animation: rm-turn 1s ease-in-out infinite alternate; }
+.bd-panel .bd-head .bd-auto-btn, .bd-panel .bd-head .em-toggle { white-space: nowrap; }
+.bd-panel .bd-head .bd-auto-btn[aria-pressed="true"] { background: #2f9e58; border-color: #7ee89d; color: #fff; box-shadow: 0 0 10px rgba(126, 232, 157, .45); }
+.bd-panel .bd-head .em-toggle.is-on { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
 @keyframes rm-turn { to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 40%, transparent); } }
+
+/* ── 丟表情（boards.js 與 frontier.js 共用） ── */
+/* .em-tray 寫兩次：要贏過下面的 .bd-panel > :not(.bd-bg)，但不能去動那一條(彈窗、「回到選擇」都靠它的順序) */
+:is(.bd-panel, .fr-panel) > .em-tray.em-tray { position: absolute; top: calc(56px + var(--sat)); right: calc(10px + var(--sar)); z-index: 35; display: flex; align-items: center; gap: 4px; max-width: calc(var(--vw) - 16px); padding: 5px 7px; border: 1.5px solid #e8b460; border-radius: 999px; background: rgba(14, 18, 24, .95); box-shadow: 0 10px 30px rgba(0, 0, 0, .65); }
+/* 有彈窗要選東西時先讓開(座位和 😀 本來就被彈窗蓋住了) */
+:is(.bd-panel:has(> .bd-modal-wrap:not([hidden])), .fr-panel:has(#fr-overlay:not([hidden]))) > .em-tray.em-tray, :is(.bd-panel, .fr-panel) > .em-tray.em-tray[hidden] { display: none !important; }
+.em-opt { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: transparent; font-size: 22px; line-height: 1; cursor: pointer; transition: transform .12s, background .12s, border-color .12s; }
+.em-opt:hover { background: rgba(255, 255, 255, .14); transform: scale(1.12); }
+.em-opt[aria-pressed="true"] { border-color: #ffd24d; background: rgba(255, 210, 77, .24); transform: scale(1.1); }
+.bd-panel .em-pick, .fr-panel .em-pick { outline: 2.5px dashed #ffd24d !important; outline-offset: -2px; cursor: pointer !important; }
+.bd-panel .em-pick:hover, .fr-panel .em-pick:hover { outline-style: solid !important; }
+.em-layer { --u: max(.8PX, min(var(--vw) / 1280, var(--vh) / 720)); position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+html.pip .em-layer { display: none !important; }
+.em-item { position: fixed; inset: 0; pointer-events: none; }
+.em-fly { position: fixed; left: 0; top: 0; font-size: 46px; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .55)); will-change: transform, opacity; }
+.em-p { position: fixed; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; will-change: transform, opacity; }
+.em-red { background: #e83b2e; }
+.em-brown { background: #85522b; }
+.em-fire { background: #ff6a2b; box-shadow: 0 0 8px #ff6a2b; }
+.em-gold { background: #ffd24d; box-shadow: 0 0 6px #ffd24d; }
+.em-white { background: #f8f5ee; width: 14px; height: 8px; border-radius: 6px; }
+.em-blue { background: #5cc4ff; width: 9px; height: 13px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
+.em-ring { position: fixed; left: 0; top: 0; width: 64px; height: 64px; border: 5px solid #ff9440; border-radius: 50%; will-change: transform, opacity; }
 
 /* ── 外殼 ── */
 .bd-panel { position: fixed; inset: 0; z-index: 11; display: flex; flex-direction: column; padding: var(--sat) var(--sar) var(--sab) var(--sal); background: var(--bg); overflow: hidden; }
@@ -336,7 +362,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .dk-seat { --f: min(19.5cqh, 15cqw); position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); width: calc(var(--f) * 1.3); padding: 0; display: grid; justify-items: center; gap: 2px; border: 0; background: none; }
 .dk-table[data-n="5"] .dk-seat { --f: min(21cqh, 16cqw); } .dk-table[data-n="6"] .dk-seat { --f: min(22cqh, 17cqw); }
 .dk-table[data-n="9"] .dk-seat, .dk-table[data-n="10"] .dk-seat { --f: min(17.5cqh, 13.5cqw); }
-.bd-panel .dk-seat:disabled { cursor: default; opacity: 1; color: inherit; }
+.bd-panel .dk-seat:disabled, .bd-panel .dk-seat[aria-disabled="true"] { cursor: default; opacity: 1; color: inherit; }
 .dk-face { position: relative; width: var(--f); }
 .dk-face .bd-art { border-radius: 50%; border: 4px solid var(--line); transition: transform .12s; }
 .dk-seat b { position: relative; max-width: 100%; margin-top: -14px; box-sizing: border-box; padding: 0 10px; border-radius: 8px; background: rgba(12, 9, 26, .9); font-size: 17px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -764,13 +790,17 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
   .hub-logo { width: 92px; aspect-ratio: 1; flex: none; } .hub-open em { left: 3px; top: 4px; padding: 1px 6px; font-size: 13px; }
   .hub-t { gap: 0; padding: 8px 12px; } .hub-t b { font-size: 22px; } .hub-t > span { font-size: 15.5px; } .hub-t small { font-size: 13.5px; } .hub-t i { display: inline; } .hub-t i + i::before { content: '，'; }
   .hub-rules { flex: none; width: 74px; border-top: 0; border-left: 1px solid var(--line); }
-  .bd-head { gap: 2px; padding: 0 12px; }
+  .bd-head { gap: 2px; padding: 0 8px; }
   .bd-sub, .bd-head .turn-bell { display: none; }
-  .bd-name { flex: 1; min-width: 0; font-size: 19px; gap: 6px; } .bd-name .bd-art { width: 28px; }
+  .bd-name { flex: 1; min-width: 0; font-size: 18px; gap: 6px; } .bd-name .bd-art { width: 26px; }
   .bd-name span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  .bd-timer { min-width: 58px; padding: 2px 6px; font-size: 18px; }
-  :is(.bd-panel, .fr-bd) .bd-btn.bd-quiet { min-height: 44px; padding: 4px 6px; font-size: 14.5px; }
-  .bd-panel .bd-head .bd-btn { min-width: 46px; min-height: 48px; } .bd-panel .bd-head .bd-btn[data-ui]:not(.bd-disband) { font-size: 20px; } .bd-panel .bd-head .bd-btn[data-ui="hub"] { font-size: 34px; line-height: .8; } .bd-head .bd-btn span { display: none; }
+  .bd-timer { min-width: 52px; padding: 2px 6px; font-size: 17px; }
+  :is(.bd-panel, .fr-bd) .bd-btn.bd-quiet { min-height: 44px; padding: 4px 5px; font-size: 14px; }
+  .bd-panel .bd-head .bd-btn { min-width: 38px; min-height: 44px; } .bd-panel .bd-head .bd-btn[data-ui]:not(.bd-disband), .bd-panel .bd-head .em-toggle { font-size: 19px; } .bd-panel .bd-head .bd-btn[data-ui="hub"] { font-size: 32px; line-height: .8; } .bd-head .bd-btn span { display: none; }
+  .em-layer { --u: max(.8PX, min(var(--vw) / 400, var(--vh) / 740)); }
+  :is(.bd-panel, .fr-panel) > .em-tray.em-tray { top: calc(54px + var(--sat)); right: calc(8px + var(--sar)); gap: 2px; padding: 4px 6px; }
+  .em-opt { width: 38px; height: 38px; font-size: 21px; }
+  .em-fly { font-size: 40px; }
   .bd-body { padding: 8px; }
   .bd-panel .bd-banner, .bd-panel[data-game="xiangqi"] .bd-banner, .bd-panel[data-game="chess"] .bd-banner { left: 50%; width: max-content; padding: 14px 20px; gap: 12px; }
   .bd-banner b { font-size: 25px; } .bd-banner small { font-size: 16px; } .bd-bn-ic { font-size: 36px; }
@@ -903,5 +933,5 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
   .rl-toc button { white-space: nowrap; font-size: 15.5px; padding: 11px 14px; } .rl-games button { font-size: 16px; padding: 11px 12px; }
   .rl-body { padding: 16px 16px calc(50px + var(--sab)); font-size: 16.5px; } .rl-body h2 { font-size: 34px; } .rl-body h3 { font-size: 24px; } .rl-lead { font-size: 18px; } .rl-table table { font-size: 15.5px; }
 }
-@media (prefers-reduced-motion: reduce) { .bd-home.is-turn { animation: none; } .mj-say { animation-timing-function: step-end; } .mj-rays, .mj-fx-in * { animation: none !important; } .un-seat.is-open, .un-call:not(:disabled) { animation: none; } .cd-hand .cd { transition: none; } .bd-panel .bd-banner, .bd-look-in, .du-pc.is-mv, .du-stamp { animation: none; } .hb-card, .hb-role, .dk-face .bd-art, .dk-choice button, .hub-logo img { transition: none; } .fr-fab.bd-ping { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .em-opt { transition: none; } .bd-home.is-turn { animation: none; } .mj-say { animation-timing-function: step-end; } .mj-rays, .mj-fx-in * { animation: none !important; } .un-seat.is-open, .un-call:not(:disabled) { animation: none; } .cd-hand .cd { transition: none; } .bd-panel .bd-banner, .bd-look-in, .du-pc.is-mv, .du-stamp { animation: none; } .hb-card, .hb-role, .dk-face .bd-art, .dk-choice button, .hub-logo img { transition: none; } .fr-fab.bd-ping { animation: none; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 680PX) { .bt-cards.is-prev { display: none; } }      /* 短手機：桌上只留最上面那手 */

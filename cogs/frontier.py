@@ -34,6 +34,7 @@ BOT_UID_MAX = 1000          # 電腦玩家的 uid 用 1..999（Discord uid 不�
 BOT_DELAY = 1.6            # 電腦每個動作間隔秒數
 PLAY_PAUSE_TARGET = 3.0    # 有人對別人出牌(開火、繳械…)後，電腦先等軌跡動畫播完
 PLAY_PAUSE_PLAIN = 1.2     # 其他出牌後的額外停頓
+JUDGE_PAUSE = 5.0          # 翻完判定牌，讓真人看清楚結果
 
 
 def _is_bot_uid(uid: Any) -> bool:
@@ -70,6 +71,7 @@ class FrontierCog(Rooms, commands.Cog):
         self._play_seen: dict[Key, int] = {}            # key → 電腦已看過的 last_play seq
         self._judge_seen: dict[Key, int] = {}           # key → 已讓人看過的判定 seq
         self._roll: Optional[asyncio.Task] = None       # 點名(games/presence.py)
+        self._reg_cog()
         self._load()
 
     async def cog_load(self):
@@ -79,6 +81,7 @@ class FrontierCog(Rooms, commands.Cog):
         log.info(f'🤠 荒野槍聲已載入（恢復 {len(self.rooms)} 間房）')
 
     async def cog_unload(self):
+        self._unreg_cog()
         for task in [*self._timers.values(), *self._bot_tasks.values(), *filter(None, [self._roll])]:
             task.cancel()
         self._timers.clear()
@@ -403,7 +406,7 @@ class FrontierCog(Rooms, commands.Cog):
         game: Optional[Game] = room.get('game')
         if not self._playing(room) or room.get('paused'):
             return None
-        bots = {m['uid'] for m in room['members'] if m.get('bot')} | (room.get('gone') or set())
+        bots = {m['uid'] for m in room['members'] if m.get('bot')} | (room.get('gone') or set()) | self._auto_uids()
         if not bots:
             return None
         pend = game.pending
@@ -454,7 +457,7 @@ class FrontierCog(Rooms, commands.Cog):
                 lj = getattr(game, 'last_judge', None)
                 if lj and lj.get('seq') != self._judge_seen.get(key):
                     self._judge_seen[key] = lj.get('seq')
-                    await asyncio.sleep(5)   # 讓真人看清楚判定結果
+                    await asyncio.sleep(JUDGE_PAUSE)   # 讓真人看清楚判定結果
                     room = self.rooms.get(key)
                     if not room or room['game'] is not game or self._pending_bot(room) != u:
                         continue
@@ -521,6 +524,18 @@ class FrontierCog(Rooms, commands.Cog):
             return
         uid = int(sess['id'])
         uname = str(sess.get('name') or f'玩家{uid % 1000}')
+        if name == 'emote':                  # 丟表情：不能動到點名 / 倒數 / 存檔 / 推播
+            try:
+                await self._op_emote('frontier', cid, uid, uname, m)
+            except FrontierError as e:
+                await self._reply(ws, rid, error=str(e))
+                return
+            except Exception as e:
+                log.exception(f'🤠 荒野槍聲丟表情失敗: {e!r}')
+                await self._reply(ws, rid, error='出了點問題，等一下再試')
+                return
+            await self._reply(ws, rid, data=None)
+            return
         key, seat, more = self._pick('frontier', cid, uid, m.get('room')), self._seat('frontier', cid, uid), []
         for k in {key, seat} & set(self.rooms):
             await self._welcome(k, uid)
@@ -562,6 +577,9 @@ class FrontierCog(Rooms, commands.Cog):
                 if not isinstance(raw_enabled, bool):
                     raise FrontierError('enabled 必須是布林值')
                 push = self._op_auto_dodge(key, uid, raw_enabled)
+            elif name == 'auto':
+                self._toggle_auto(uid, m)
+                push = False
             elif name == 'rematch':
                 push = self._op_rematch(key, uid)
             elif name == 'lobby':

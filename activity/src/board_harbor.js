@@ -38,7 +38,7 @@ function playerHtml(g, p, cols, slots, narrow) {
   const res = `<span class="hb-res" title="金幣">🪙 ${p.gold}</span><span class="hb-res" title="手牌">🃏 ${p.hand_count}</span>`;
   const name = `<b>${p.crown ? '<i title="議長權杖，下一輪先選">👑</i> ' : ''}${esc(p.name)}</b>`;
   const got = `<span class="hb-got">${p.city.length}/${g.target} 座${narrow ? '' : `，${p.score} 分`}</span>`;
-  return `<section class="hb-player${p.active ? ' is-active' : ''}">${narrow
+  return `<section class="hb-player${p.active ? ' is-active' : ''}" data-uid="${esc(p.uid)}">${narrow
     ? `<header>${name}${role}</header><header class="hb-line2">${res}${got}</header>`
     : `<header>${name}${res}</header><header class="hb-line2">${role}${got}</header>`}${cityHtml(g, p, cols, slots)}</section>`;
 }
@@ -188,7 +188,7 @@ export const harbor = {
     const cols = Math.max(g.target, ...g.players.map((p) => p.city.length));
     return `<div class="hb-final" style="--n:${rows.length}"><div class="hb-fhead"><span>玩家</span><span>建築</span><span>五色</span><span>蓋滿</span><span>奇觀</span><span>總分</span></div>${rows.map(({ p, s }) => {
       const won = g.winners.includes(p.seat);
-      return `<section class="${won ? 'is-win' : ''}"><b class="hb-fname">${won ? '🏆 ' : ''}${esc(p.name)}</b><span>${s.base}</span><span>${s.colors}</span><span>${s.finish}</span><span>${s.wonder}</span><strong>${s.total}</strong>${cityHtml(g, p, cols)}</section>`;
+      return `<section class="${won ? 'is-win' : ''}" data-uid="${esc(p.uid)}"><b class="hb-fname">${won ? '🏆 ' : ''}${esc(p.name)}</b><span>${s.base}</span><span>${s.colors}</span><span>${s.finish}</span><span>${s.wonder}</span><strong>${s.total}</strong>${cityHtml(g, p, cols)}</section>`;
     }).join('')}</div>${lookHtml(g)}`;
   },
 };

@@ -64,6 +64,9 @@ html.pip .fr-panel { display: none !important; }
 .fr-btn.fr-sm { padding: calc(5 * var(--u)) calc(12 * var(--u)); border-radius: calc(8 * var(--u)); font-size: calc(13 * var(--u)); }
 .fr-mini-btn { display: inline-flex; align-items: center; justify-content: center; min-width: calc(44 * var(--u)); min-height: calc(44 * var(--u)); margin: calc(-6 * var(--u)) 0 calc(-6 * var(--u)) calc(6 * var(--u)); padding: 0 calc(10 * var(--u)); border-radius: calc(6 * var(--u)); border: calc(1 * var(--u)) solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .25); color: #fff; font: inherit; font-size: calc(12 * var(--u)); cursor: pointer; }
 .fr-disband { color: #ffe0da; }
+.fr-auto-btn, .fr-head .em-toggle { white-space: nowrap; }
+.fr-head .fr-auto-btn[aria-pressed="true"] { background: #2f9e58 !important; border-color: #7ee89d !important; color: #fff !important; box-shadow: 0 0 calc(10 * var(--u)) rgba(126, 232, 157, .45); }
+.fr-head .em-toggle.is-on { background: #e8b460 !important; border-color: #ffe29a !important; color: #2a1804 !important; }
 
 /* 房間列表、大廳：跟其他桌遊共用 boards.css 的 .bd-lobby，這裡只補外框和戰績 */
 .fr-bd { flex: 1 0 auto; display: grid; } .fr-bd > .bd-lobby { width: 100%; min-height: 0; }
@@ -297,18 +300,20 @@ html.pip .fr-panel { display: none !important; }
 
 /* ═══ ② 直的畫面(手機)：放不下圓桌。最後打出的牌在最上面，對手排兩欄(單數的時候跟那張牌併一排)，下面是自己的資訊、按鈕、完整露出的手牌 ═══ */
 @media (max-aspect-ratio: 1/1) {
-  .fr-head { min-height: calc(52 * var(--u)); gap: calc(4 * var(--u)); padding: 0 calc(10 * var(--u)); } .fr-title { flex: 1; }
-  .fr-title { gap: calc(6 * var(--u)); padding-left: calc(4 * var(--u)); }
+  .fr-head { min-height: calc(52 * var(--u)); gap: calc(2 * var(--u)); padding: 0 calc(6 * var(--u)); } .fr-title { flex: 1; min-width: 0; }
+  .fr-title { gap: calc(4 * var(--u)); padding-left: calc(2 * var(--u)); } .fr-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .fr-panel:has(.fr-table) :is(.fr-title b, .fr-tlogo), .fr-panel:not(:has(.fr-table)) .fr-sub { display: none; }
   .fr-rec { display: grid; } .fr-rec li { justify-content: space-between; } .fr-rec-t { flex: none; color: #c4ae8c; font-size: calc(14.5 * var(--u)); }
   .fr-panel:has(.fr-table) .fr-sub { font-size: calc(13 * var(--u)); line-height: 1.3; white-space: nowrap; } .fr-sub i { display: none; } .fr-sub span { display: block; }
+  .fr-panel:has(#fr-disband:not([hidden])):has(.fr-table) .fr-sub { display: none; }      /* 房主多一顆「解散」，第幾輪就放不下了 */
   .fr-say, .fr-head .turn-bell { display: none; }
-  .fr-head-r { gap: calc(2 * var(--u)); }
-  .fr-head .fr-btn { padding: 0 calc(8 * var(--u)); border-color: transparent; background: none; }
-  .fr-head #fr-back { min-width: calc(40 * var(--u)); font-size: calc(30 * var(--u)); line-height: .8; } .fr-head #fr-back span { display: none; }
-  .fr-head #fr-home { padding: 0 calc(10 * var(--u)); border-color: #ffe29a; background: linear-gradient(180deg, #e9be5b, #c59128); white-space: nowrap; }
-  .fr-head #fr-rules-btn { font-size: calc(19 * var(--u)); } .fr-head #fr-rules-btn span { display: none; }
-  .fr-auto { padding: 0 calc(4 * var(--u)); }
+  .fr-head-r { gap: calc(1 * var(--u)); }
+  .fr-head .fr-btn { min-width: calc(38 * var(--u)); padding: 0 calc(5 * var(--u)); border-color: transparent; background: none; }
+  .fr-head #fr-back { min-width: calc(38 * var(--u)); font-size: calc(30 * var(--u)); line-height: .8; } .fr-head #fr-back span { display: none; }
+  .fr-head #fr-home { padding: 0 calc(8 * var(--u)); border-color: #ffe29a; background: linear-gradient(180deg, #e9be5b, #c59128); white-space: nowrap; }
+  .fr-head :is(#fr-rules-btn, #fr-auto-play, .em-toggle) { font-size: calc(19 * var(--u)); } .fr-head :is(#fr-rules-btn, #fr-auto-play) span { display: none; }
+  .fr-auto { gap: calc(4 * var(--u)); padding: 0 calc(2 * var(--u)); }
+  .fr-panel:has(.fr-table):has(#fr-auto-play:not([hidden])) .fr-head .fr-btn { min-width: calc(30 * var(--u)); padding: 0 calc(2 * var(--u)); } .fr-panel:has(.fr-table):has(#fr-auto-play:not([hidden])) .fr-head-r { gap: 0; }      /* 多一顆「代打」(只有 heart0001 有) */
   .fr-conn { position: absolute; top: calc(100% + calc(6 * var(--u))); left: 50%; z-index: 30; transform: translateX(-50%); }
 
   .fr-table { gap: calc(6 * var(--u)); overflow: hidden; }
@@ -383,7 +388,7 @@ html.pip .fr-panel { display: none !important; }
   .fr-timer { min-width: calc(88 * var(--u)); padding: calc(4 * var(--u)) calc(12 * var(--u)); font-size: calc(20 * var(--u)); text-align: center; }
   .fr-auto { gap: calc(7 * var(--u)); padding: 0 calc(4 * var(--u)); font-size: calc(15 * var(--u)); } .fr-auto input { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
   .fr-btn.fr-sm { min-height: calc(40 * var(--u)); padding: calc(4 * var(--u)) calc(14 * var(--u)); font-size: calc(15 * var(--u)); }
-  .fr-btn.turn-bell { min-width: calc(44 * var(--u)); padding: calc(4 * var(--u)); font-size: calc(18 * var(--u)); } .turn-bell i { font-style: normal; }
+  .fr-btn.turn-bell, .fr-head .em-toggle { min-width: calc(44 * var(--u)); padding: calc(4 * var(--u)); font-size: calc(18 * var(--u)); } .turn-bell i { font-style: normal; }
   .fr-hbtn { font-size: calc(18 * var(--u)); } .fr-hbtn::before { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
   .fr-conn { position: absolute; top: calc(100% + calc(6 * var(--u))); left: 50%; z-index: 30; transform: translateX(-50%); padding: calc(4 * var(--u)) calc(14 * var(--u)); font-size: calc(15 * var(--u)); }
   .fr-err { max-width: calc(760 * var(--u)); font-size: calc(17 * var(--u)); }

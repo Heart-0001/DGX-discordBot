@@ -399,3 +399,53 @@ def test_wait_restarts_when_someone_acts(cog, monkeypatch):
         assert not r['ok'] and '再按一次' in r['error']
         await cog.cog_unload()
     asyncio.run(go())
+
+
+def test_rummy_bot_lays_tiles_one_by_one(cog, monkeypatch):
+    """拉密的電腦一張一張搬給大家看；搬到一半時間到，不能再送出原本那一手。"""
+    async def go():
+        assert (await call(cog, A, 'new', game='rummy'))['ok']
+        await call(cog, A, 'add_bot', game='rummy')
+        assert (await call(cog, A, 'start', game='rummy'))['ok']
+        key, room = next(iter(cog.rooms.items()))
+        g = room['game']
+        cog.act = cog.bot.get_cog('ActLiveCog')
+        cog.act.online[CID] = {A}
+        bot = next(i for i in (0, 1) if g.is_bot(i))
+
+        def rig():
+            g.show = None
+            g.players[bot].update(hand=[5, 6, 7, 50], opened=True)       # 放得下黑 6 7 8，橘 12 放不下
+            g.s.update(table=[[2, 3, 4]], phase='playing')
+            g.set_pending('turn', [bot], 90)
+            cog.act.pushed.clear()
+            cog._kick_bots(key)
+
+        def shows():
+            return [sum(map(len, m['data']['game']['show']['table'])) for _, u, m in cog.act.pushed if u == A and m['data']['game']['show']]
+
+        monkeypatch.setattr(boards, 'SPEED', 0.1)
+        for t in list(cog._bots.values()):
+            t.cancel()
+        await asyncio.sleep(0)
+        rig()
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if g.s['table'] != [[2, 3, 4]]:
+                break
+        assert shows() == [4, 5, 6] and sorted(sum(g.s['table'], [])) == [2, 3, 4, 5, 6, 7] and g.show is None
+        assert g.players[bot]['hand'] == [50]
+
+        await asyncio.sleep(0.05)
+        monkeypatch.setattr(boards, 'SPEED', 0.4)
+        rig()
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if g.show:
+                break
+        assert g.show
+        g.timeout()                                                       # 時間到：抽一張換人
+        await asyncio.sleep(0.6)
+        assert g.show is None and g.s['table'] == [[2, 3, 4]] and len(g.players[bot]['hand']) == 5
+        await cog.cog_unload()
+    asyncio.run(go())

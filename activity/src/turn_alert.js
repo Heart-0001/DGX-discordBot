@@ -1,35 +1,18 @@
 // 桌遊「輪到你」的提示：短音效，Android 再加震動(iPhone 的網頁不能震動)。每款共用，boards.js 和 frontier.js 每次收到狀態就呼叫 turn()。
 // 什麼時候響：剛輪到我，而且我不在那款的畫面上、或已經 4 秒沒碰畫面(自己剛出完牌馬上又輪回來就不吵)；剩 10 秒又沒在碰畫面再提醒一次。
+import { wake, withAudio } from './sound.js';
+
 const KEY = 'turn-alert';
 const LOOKING = 4000, HURRY = 10_000;
 let on = true;
 try { on = localStorage.getItem(KEY) !== '0'; } catch { /* 被擋就只記到關掉 Activity */ }
 
-let ac = null;
 let touched = 0;                // 上次碰畫面的時間
-let rest = 0;
 const games = new Map();        // 遊戲 → { end: 什麼時候超時, warned: 催過了 }；不是輪到我就是 null
-
-// 瀏覽器規定點過畫面才能出聲：第一次點的時候先開好。沒在響就 suspend，手機才不會一直佔著喇叭
-function wake() {
-  const C = window.AudioContext || window.webkitAudioContext;
-  if (!on || !C || (ac && ac.state !== 'interrupted')) return;      // interrupted：iPhone 接電話、切 App 之後
-  try {
-    if (navigator.audioSession) navigator.audioSession.type = 'ambient';      // iPhone：跟語音、音樂一起播，不要搶
-    ac ||= new C();
-    ac.resume().then(sleep, () => {});
-  } catch { ac = null; }
-}
-function sleep() {
-  clearTimeout(rest);
-  rest = setTimeout(() => ac?.suspend().catch(() => {}), 1200);
-}
 
 /** 一個音：[頻率, 幾秒後, 多長] */
 function play(notes, vol) {
-  if (!ac) return;
-  clearTimeout(rest);
-  ac.resume().then(() => {
+  withAudio((ac, dest) => {
     const t0 = ac.currentTime + 0.02;
     for (const [freq, after, len] of notes) {
       for (const [k, v] of [[1, vol], [2, vol / 5]]) {      // 基音加一點泛音，像木琴
@@ -38,13 +21,12 @@ function play(notes, vol) {
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(v, t + 0.01);
         g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-        o.connect(g).connect(ac.destination);
+        o.connect(g).connect(dest);
         o.start(t);
         o.stop(t + len + 0.02);
       }
     }
-    sleep();
-  }).catch(() => {});
+  }, 1200);
 }
 function ring(hurry = false) {
   if (!on) return;
@@ -88,4 +70,3 @@ document.addEventListener('click', (ev) => {
   ring();      // 打開時響一次讓人知道是什麼聲音；關掉時 on 是 false，不會響
 }, true);
 for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) window.addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
-for (const e of ['pointerup', 'click', 'keydown']) window.addEventListener(e, wake, true);

@@ -158,7 +158,7 @@ function zoom(box, factor, cx, cy) {
 
 // ── 版面 ──
 function playersHtml(g) {
-  return `<ol class="cs-players" data-n="${g.players.length}">${g.players.map((p) => `<li class="${p.active ? 'is-active' : ''}${p.seat === g.me ? ' is-me' : ''}" style="--p:${edge(p.seat)}">
+  return `<ol class="cs-players" data-n="${g.players.length}">${g.players.map((p) => `<li class="${p.active ? 'is-active' : ''}${p.seat === g.me ? ' is-me' : ''}" data-uid="${esc(p.uid)}" style="--p:${edge(p.seat)}">
     <b class="cs-name">${p.bot ? '🤖 ' : ''}${esc(p.name)}</b><strong class="cs-score" aria-label="${p.score} 分">${p.score}</strong>
     <span class="cs-men" aria-label="剩 ${p.men} 個小人">${Array.from({ length: MEN }, (_, i) => manIcon(p.seat, i < p.men ? '' : 'is-out')).join('')}</span>
     <span class="cs-few">${manIcon(p.seat)}×${p.men}</span>
@@ -321,7 +321,7 @@ export const castle = {
     return `<div class="cs-over"><ol class="cs-result" data-n="${rows.length}">${rows.map((r) => {
       const p = g.players[r.seat];
       const win = g.winners.includes(r.seat);
-      return `<li class="${win ? 'is-win' : ''}${r.seat === g.me ? ' is-me' : ''}" style="--p:${edge(r.seat)}">
+      return `<li class="${win ? 'is-win' : ''}${r.seat === g.me ? ' is-me' : ''}" data-uid="${esc(p.uid)}" style="--p:${edge(r.seat)}">
         <b class="cs-name">${manIcon(r.seat)}<span>${win ? '🏆 ' : ''}${p.bot ? '🤖 ' : ''}${esc(p.name)}</span>${r.seat === g.me ? '<em>你</em>' : ''}</b><strong>${r.total}<i>分</i></strong>
         <dl>${kinds.map(([k, n]) => `<div><dt>${n}</dt><dd>${r.got[k]}</dd></div>`).join('')}<div class="cs-end"><dt>結束時加</dt><dd>+${r.total - r.base}</dd></div></dl></li>`;
     }).join('')}</ol>${mapHtml(' cs-final')}</div>`;

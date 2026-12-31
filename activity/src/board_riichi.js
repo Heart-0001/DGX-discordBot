@@ -44,7 +44,7 @@ function sideHtml(g, p) {
     ${at || g.me === null ? `<div class="mj-strip"><span class="mj-backs">${hand}</span>${melds(g, p)}</div>` : ''}</div>`;
 }
 function plateHtml(g, p) {
-  return `<div class="mj-plate${p.active ? ' is-active' : ''}" data-pos="${pos(g, p.seat)}"><b>${p.bot ? '<span class="mj-bot">🤖 </span>' : ''}${esc(p.name)}</b>
+  return `<div class="mj-plate${p.active ? ' is-active' : ''}" data-pos="${pos(g, p.seat)}" data-uid="${esc(p.uid)}"><b>${p.bot ? '<span class="mj-bot">🤖 </span>' : ''}${esc(p.name)}</b>
     <span><i>${p.wind}</i><strong>${pts(p.score)}</strong>${p.north.length ? `<small>北 ${p.north.length}</small>` : ''}${p.riichi ? '<em>立直</em>' : ''}</span></div>`;
 }
 const midHtml = (g) => `<div class="mj-mid"><b>${g.title.split(' ')[0]}</b>${g.honba ? `<span>${g.honba} 本場</span>` : ''}<span>剩 <strong>${g.left}</strong> 張</span>${g.sticks ? `<span class="mj-sticks"><i class="mj-rod"></i>× ${g.sticks}</span>` : ''}</div>`;
@@ -231,7 +231,7 @@ export const riichi = {
 
   result(g, v) {
     const total = (seat) => v.members.find((m) => m.uid === g.players[seat].uid)?.total;
-    return `<ol class="cd-result mj-final">${g.final.map((x, i) => `<li class="${i ? '' : 'is-win'}"><b class="mj-place">${i + 1}</b><div class="cd-who"><b>${esc(g.players[x.seat].name)}</b><small>${pts(x.score)} 點</small></div>
+    return `<ol class="cd-result mj-final">${g.final.map((x, i) => `<li class="${i ? '' : 'is-win'}" data-uid="${esc(g.players[x.seat].uid)}"><b class="mj-place">${i + 1}</b><div class="cd-who"><b>${esc(g.players[x.seat].name)}</b><small>${pts(x.score)} 點</small></div>
       <div class="cd-pts"><strong>${signed(x.points)}</strong><small>累計 ${signed(total(x.seat) ?? 0)}</small></div></li>`).join('')}</ol>`;
   },
 };

@@ -72,7 +72,7 @@ function seatHtml(g, v, p, pos) {
   const say = p.said ? (p.said.cards.length ? KIND[p.said.kind] : 'PASS') : '';
   const mine = p.seat === g.me;
   const total = v.members.find((m) => m.uid === p.uid)?.total || 0;
-  return `<section class="bt-seat bt-${pos}${p.active ? ' is-active' : ''}${p.passed ? ' is-pass' : ''}" data-seat="${p.seat}">
+  return `<section class="bt-seat bt-${pos}${p.active ? ' is-active' : ''}${p.passed ? ' is-pass' : ''}" data-seat="${p.seat}" data-uid="${esc(p.uid)}">
     <b class="bt-name">${p.bot ? '<span class="un-bot">🤖 </span>' : ''}${esc(p.name)}</b><small class="bt-total">${signed(total)} 分</small>
     <span class="bt-fan" aria-hidden="true">${mine ? '' : '<i class="cd cd-back is-bag"></i>'.repeat(p.n)}</span>
     <span class="bt-n${p.n === 1 ? ' is-last' : ''}">${p.n === 1 ? '剩 1 張' : `${p.n} 張`}</span>
@@ -218,7 +218,7 @@ export const bigtwo = {
     const r = g.result;
     const last = g.trick.at(-1);
     const total = (seat) => v.members.find((m) => m.uid === g.players[seat].uid)?.total;
-    const row = (seat, list, note, pts, win) => `<li class="${win ? 'is-win' : ''}"><div class="cd-who"><b>${win ? '🏆 ' : ''}${esc(g.players[seat].name)}</b><small>${note}</small></div>
+    const row = (seat, list, note, pts, win) => `<li class="${win ? 'is-win' : ''}" data-uid="${esc(g.players[seat].uid)}"><div class="cd-who"><b>${win ? '🏆 ' : ''}${esc(g.players[seat].name)}</b><small>${note}</small></div>
       ${cards(list, '')}<div class="cd-pts"><strong>${signed(pts)}</strong><small>累計 ${signed(total(seat) ?? 0)}</small></div></li>`;
     return `<ol class="cd-result" data-n="${g.players.length}">${row(r.seat, last.cards, `最後出${KIND[last.kind]}${r.bonus ? `，${r.bonus}，大家輸的分數 ×2` : ''}`, r.gain, true)}
       ${[...r.rows].sort((a, b) => b.points - a.points).map((x) => row(x.seat, g.players[x.seat].hand, [`剩 ${x.left} 張`, ...x.why.map(([t, k]) => `${t} ×${k}`)].join('，'), x.points)).join('')}</ol>`;

@@ -87,7 +87,33 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .rm-row > :last-child { flex: none; min-width: calc(104 * var(--u)); }
 .bd-room { flex: 1; min-width: 0; display: flex; white-space: pre; } .bd-room > span { overflow: hidden; text-overflow: ellipsis; } .bd-card h3 small { flex: none; margin-left: calc(14 * var(--u)); color: var(--dim); font-size: calc(19 * var(--u)); font-variant-numeric: tabular-nums; } .bd-card h3 .bd-btn { flex: none; margin-left: calc(8 * var(--u)); }
 .bd-panel .bd-head .bd-home { min-height: calc(40 * var(--u)); padding: calc(4 * var(--u)) calc(16 * var(--u)); font-size: calc(16 * var(--u)); white-space: nowrap; } .bd-home.is-turn { animation: rm-turn 1s ease-in-out infinite alternate; }
+.bd-panel .bd-head .bd-auto-btn, .bd-panel .bd-head .em-toggle { white-space: nowrap; }
+.bd-panel .bd-head .bd-auto-btn[aria-pressed="true"] { background: #2f9e58; border-color: #7ee89d; color: #fff; box-shadow: 0 0 calc(10 * var(--u)) rgba(126, 232, 157, .45); }
+.bd-panel .bd-head .em-toggle.is-on { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
 @keyframes rm-turn { to { box-shadow: 0 0 0 calc(5 * var(--u)) color-mix(in srgb, var(--acc) 40%, transparent); } }
+
+/* ── 丟表情（boards.js 與 frontier.js 共用） ── */
+/* .em-tray 寫兩次：要贏過下面的 .bd-panel > :not(.bd-bg)，但不能去動那一條(彈窗、「回到選擇」都靠它的順序) */
+:is(.bd-panel, .fr-panel) > .em-tray.em-tray { position: absolute; top: calc(calc(56 * var(--u)) + var(--sat)); right: calc(calc(10 * var(--u)) + var(--sar)); z-index: 35; display: flex; align-items: center; gap: calc(4 * var(--u)); max-width: calc(var(--vw) - calc(16 * var(--u))); padding: calc(5 * var(--u)) calc(7 * var(--u)); border: calc(1.5 * var(--u)) solid #e8b460; border-radius: calc(999 * var(--u)); background: rgba(14, 18, 24, .95); box-shadow: 0 calc(10 * var(--u)) calc(30 * var(--u)) rgba(0, 0, 0, .65); }
+/* 有彈窗要選東西時先讓開(座位和 😀 本來就被彈窗蓋住了) */
+:is(.bd-panel:has(> .bd-modal-wrap:not([hidden])), .fr-panel:has(#fr-overlay:not([hidden]))) > .em-tray.em-tray, :is(.bd-panel, .fr-panel) > .em-tray.em-tray[hidden] { display: none !important; }
+.em-opt { flex: none; display: inline-flex; align-items: center; justify-content: center; width: calc(40 * var(--u)); height: calc(40 * var(--u)); padding: 0; border: calc(2 * var(--u)) solid transparent; border-radius: 50%; background: transparent; font-size: calc(22 * var(--u)); line-height: 1; cursor: pointer; transition: transform .12s, background .12s, border-color .12s; }
+.em-opt:where(html:not(.is-mobile) *):hover { background: rgba(255, 255, 255, .14); transform: scale(1.12); }
+.em-opt[aria-pressed="true"] { border-color: #ffd24d; background: rgba(255, 210, 77, .24); transform: scale(1.1); }
+.bd-panel .em-pick, .fr-panel .em-pick { outline: calc(2.5 * var(--u)) dashed #ffd24d !important; outline-offset: calc(-2 * var(--u)); cursor: pointer !important; }
+.bd-panel .em-pick:where(html:not(.is-mobile) *):hover, .fr-panel .em-pick:where(html:not(.is-mobile) *):hover { outline-style: solid !important; }
+.em-layer { --u: max(.8PX, min(var(--vw) / 1280, var(--vh) / 720)); position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+html.pip .em-layer { display: none !important; }
+.em-item { position: fixed; inset: 0; pointer-events: none; }
+.em-fly { position: fixed; left: 0; top: 0; font-size: calc(46 * var(--u)); line-height: 1; filter: drop-shadow(0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(0, 0, 0, .55)); will-change: transform, opacity; }
+.em-p { position: fixed; left: 0; top: 0; width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; will-change: transform, opacity; }
+.em-red { background: #e83b2e; }
+.em-brown { background: #85522b; }
+.em-fire { background: #ff6a2b; box-shadow: 0 0 calc(8 * var(--u)) #ff6a2b; }
+.em-gold { background: #ffd24d; box-shadow: 0 0 calc(6 * var(--u)) #ffd24d; }
+.em-white { background: #f8f5ee; width: calc(14 * var(--u)); height: calc(8 * var(--u)); border-radius: calc(6 * var(--u)); }
+.em-blue { background: #5cc4ff; width: calc(9 * var(--u)); height: calc(13 * var(--u)); border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
+.em-ring { position: fixed; left: 0; top: 0; width: calc(64 * var(--u)); height: calc(64 * var(--u)); border: calc(5 * var(--u)) solid #ff9440; border-radius: 50%; will-change: transform, opacity; }
 
 /* ── 外殼 ── */
 .bd-panel { position: fixed; inset: 0; z-index: 11; display: flex; flex-direction: column; padding: var(--sat) var(--sar) var(--sab) var(--sal); background: var(--bg); overflow: hidden; }
@@ -336,7 +362,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .dk-seat { --f: min(19.5cqh, 15cqw); position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); width: calc(var(--f) * 1.3); padding: 0; display: grid; justify-items: center; gap: calc(2 * var(--u)); border: 0; background: none; }
 .dk-table[data-n="5"] .dk-seat { --f: min(21cqh, 16cqw); } .dk-table[data-n="6"] .dk-seat { --f: min(22cqh, 17cqw); }
 .dk-table[data-n="9"] .dk-seat, .dk-table[data-n="10"] .dk-seat { --f: min(17.5cqh, 13.5cqw); }
-.bd-panel .dk-seat:disabled { cursor: default; opacity: 1; color: inherit; }
+.bd-panel .dk-seat:disabled, .bd-panel .dk-seat[aria-disabled="true"] { cursor: default; opacity: 1; color: inherit; }
 .dk-face { position: relative; width: var(--f); }
 .dk-face .bd-art { border-radius: 50%; border: calc(4 * var(--u)) solid var(--line); transition: transform .12s; }
 .dk-seat b { position: relative; max-width: 100%; margin-top: calc(-14 * var(--u)); box-sizing: border-box; padding: 0 calc(10 * var(--u)); border-radius: calc(8 * var(--u)); background: rgba(12, 9, 26, .9); font-size: calc(17 * var(--u)); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -764,13 +790,17 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
   .hub-logo { width: calc(92 * var(--u)); aspect-ratio: 1; flex: none; } .hub-open em { left: calc(3 * var(--u)); top: calc(4 * var(--u)); padding: calc(1 * var(--u)) calc(6 * var(--u)); font-size: calc(13 * var(--u)); }
   .hub-t { gap: 0; padding: calc(8 * var(--u)) calc(12 * var(--u)); } .hub-t b { font-size: calc(22 * var(--u)); } .hub-t > span { font-size: calc(15.5 * var(--u)); } .hub-t small { font-size: calc(13.5 * var(--u)); } .hub-t i { display: inline; } .hub-t i + i::before { content: '，'; }
   .hub-rules { flex: none; width: calc(74 * var(--u)); border-top: 0; border-left: calc(1 * var(--u)) solid var(--line); }
-  .bd-head { gap: calc(2 * var(--u)); padding: 0 calc(12 * var(--u)); }
+  .bd-head { gap: calc(2 * var(--u)); padding: 0 calc(8 * var(--u)); }
   .bd-sub, .bd-head .turn-bell { display: none; }
-  .bd-name { flex: 1; min-width: 0; font-size: calc(19 * var(--u)); gap: calc(6 * var(--u)); } .bd-name .bd-art { width: calc(28 * var(--u)); }
+  .bd-name { flex: 1; min-width: 0; font-size: calc(18 * var(--u)); gap: calc(6 * var(--u)); } .bd-name .bd-art { width: calc(26 * var(--u)); }
   .bd-name span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  .bd-timer { min-width: calc(58 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)); font-size: calc(18 * var(--u)); }
-  :is(.bd-panel, .fr-bd) .bd-btn.bd-quiet { min-height: calc(44 * var(--u)); padding: calc(4 * var(--u)) calc(6 * var(--u)); font-size: calc(14.5 * var(--u)); }
-  .bd-panel .bd-head .bd-btn { min-width: calc(46 * var(--u)); min-height: calc(48 * var(--u)); } .bd-panel .bd-head .bd-btn[data-ui]:not(.bd-disband) { font-size: calc(20 * var(--u)); } .bd-panel .bd-head .bd-btn[data-ui="hub"] { font-size: calc(34 * var(--u)); line-height: .8; } .bd-head .bd-btn span { display: none; }
+  .bd-timer { min-width: calc(52 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)); font-size: calc(17 * var(--u)); }
+  :is(.bd-panel, .fr-bd) .bd-btn.bd-quiet { min-height: calc(44 * var(--u)); padding: calc(4 * var(--u)) calc(5 * var(--u)); font-size: calc(14 * var(--u)); }
+  .bd-panel .bd-head .bd-btn { min-width: calc(38 * var(--u)); min-height: calc(44 * var(--u)); } .bd-panel .bd-head .bd-btn[data-ui]:not(.bd-disband), .bd-panel .bd-head .em-toggle { font-size: calc(19 * var(--u)); } .bd-panel .bd-head .bd-btn[data-ui="hub"] { font-size: calc(32 * var(--u)); line-height: .8; } .bd-head .bd-btn span { display: none; }
+  .em-layer { --u: max(.8PX, min(var(--vw) / 400, var(--vh) / 740)); }
+  :is(.bd-panel, .fr-panel) > .em-tray.em-tray { top: calc(calc(54 * var(--u)) + var(--sat)); right: calc(calc(8 * var(--u)) + var(--sar)); gap: calc(2 * var(--u)); padding: calc(4 * var(--u)) calc(6 * var(--u)); }
+  .em-opt { width: calc(38 * var(--u)); height: calc(38 * var(--u)); font-size: calc(21 * var(--u)); }
+  .em-fly { font-size: calc(40 * var(--u)); }
   .bd-body { padding: calc(8 * var(--u)); }
   .bd-panel .bd-banner, .bd-panel[data-game="xiangqi"] .bd-banner, .bd-panel[data-game="chess"] .bd-banner { left: 50%; width: max-content; padding: calc(14 * var(--u)) calc(20 * var(--u)); gap: calc(12 * var(--u)); }
   .bd-banner b { font-size: calc(25 * var(--u)); } .bd-banner small { font-size: calc(16 * var(--u)); } .bd-bn-ic { font-size: calc(36 * var(--u)); }
@@ -903,7 +933,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
   .rl-toc button { white-space: nowrap; font-size: calc(15.5 * var(--u)); padding: calc(11 * var(--u)) calc(14 * var(--u)); } .rl-games button { font-size: calc(16 * var(--u)); padding: calc(11 * var(--u)) calc(12 * var(--u)); }
   .rl-body { padding: calc(16 * var(--u)) calc(16 * var(--u)) calc(calc(50 * var(--u)) + var(--sab)); font-size: calc(16.5 * var(--u)); } .rl-body h2 { font-size: calc(34 * var(--u)); } .rl-body h3 { font-size: calc(24 * var(--u)); } .rl-lead { font-size: calc(18 * var(--u)); } .rl-table table { font-size: calc(15.5 * var(--u)); }
 }
-@media (prefers-reduced-motion: reduce) { .bd-home.is-turn { animation: none; } .mj-say { animation-timing-function: step-end; } .mj-rays, .mj-fx-in * { animation: none !important; } .un-seat.is-open, .un-call:not(:disabled) { animation: none; } .cd-hand .cd { transition: none; } .bd-panel .bd-banner, .bd-look-in, .du-pc.is-mv, .du-stamp { animation: none; } .hb-card, .hb-role, .dk-face .bd-art, .dk-choice button, .hub-logo img { transition: none; } .fr-fab.bd-ping { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .em-opt { transition: none; } .bd-home.is-turn { animation: none; } .mj-say { animation-timing-function: step-end; } .mj-rays, .mj-fx-in * { animation: none !important; } .un-seat.is-open, .un-call:not(:disabled) { animation: none; } .cd-hand .cd { transition: none; } .bd-panel .bd-banner, .bd-look-in, .du-pc.is-mv, .du-stamp { animation: none; } .hb-card, .hb-role, .dk-face .bd-art, .dk-choice button, .hub-logo img { transition: none; } .fr-fab.bd-ping { animation: none; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 680PX) { .bt-cards.is-prev { display: none; } }      /* 短手機：桌上只留最上面那手 */
 /* 拼城記。px = 1280×720 上的大小 */
 .cs-wrap { height: 100%; display: grid; grid-template-columns: calc(244 * var(--u)) minmax(0, 1fr) calc(280 * var(--u)); grid-template-rows: minmax(0, 1fr); gap: calc(12 * var(--u)); }
@@ -1393,6 +1423,7 @@ html.pip .hub, html.pip .bd-panel, html.pip .rl-page { display: none !important;
 .rk-felt { min-height: 0; overflow: auto; border-radius: calc(16 * var(--u)); background: #511d2c url(board_art/rk_bg.webp) center / cover; box-shadow: inset 0 0 0 calc(2 * var(--u)) var(--line); overscroll-behavior: contain; }
 .rk-sets { min-height: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: flex-start; gap: calc(var(--tw) * .28) calc(var(--tw) * .26); padding: calc(10 * var(--u)) calc(10 * var(--u)) calc(14 * var(--u)); }
 .rk-set { position: relative; display: flex; gap: calc(2 * var(--u)); padding: calc(var(--tw) * .1); border-radius: calc(var(--tw) * .2); background: rgba(0, 0, 0, .28); outline: calc(2 * var(--u)) solid transparent; outline-offset: calc(-1 * var(--u)); }
+.rk-felt .rk-t.is-moving { z-index: 2; outline: calc(3 * var(--u)) solid #ffd45c; outline-offset: calc(1 * var(--u)); }
 .rk-set.is-bad { background: rgba(255, 112, 67, .24); outline: calc(2 * var(--u)) dashed #ff9166; }
 .rk-set.is-lock { opacity: .48; }
 .rk-set.is-target { outline: calc(2 * var(--u)) dashed #9fe3ff; cursor: pointer; }

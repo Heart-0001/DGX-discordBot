@@ -26,7 +26,7 @@ function seatHtml(g, v, p) {
   const total = v.members.find((m) => m.uid === p.uid)?.total || 0;
   const open = g.open === p.seat && g.me !== null;
   const mark = open ? '<button class="un-catch" data-act="catch" data-any data-k="catch">抓！</button>' : p.uno ? '<span class="un-uno">UNO</span>' : '';
-  return `<li class="un-seat${p.active ? ' is-active' : ''}${open ? ' is-open" data-act="catch" data-any="' : ''}" data-seat="${p.seat}"><b class="un-name">${p.bot ? '<span class="un-bot">🤖 </span>' : ''}${esc(p.name)}</b>
+  return `<li class="un-seat${p.active ? ' is-active' : ''}${open ? ' is-open" data-act="catch" data-any="' : ''}" data-seat="${p.seat}" data-uid="${esc(p.uid)}"><b class="un-name">${p.bot ? '<span class="un-bot">🤖 </span>' : ''}${esc(p.name)}</b>
     <span class="un-fan" aria-hidden="true">${back().repeat(Math.min(p.n, 6))}</span><span class="un-n" aria-label="${p.n} 張牌">${p.n}</span>
     ${mark || `<small>${did ? DID[did.do](did) : total ? `累計 ${total}` : ''}</small>`}</li>`;
 }
@@ -226,7 +226,7 @@ export const uno = {
   result(g, v) {
     const r = g.result;
     const total = (seat) => v.members.find((m) => m.uid === g.players[seat].uid)?.total ?? 0;
-    const row = (seat, note, pts, win) => `<li class="${win ? 'is-win' : ''}"><div class="cd-who"><b>${win ? '🏆 ' : ''}${esc(g.players[seat].name)}</b><small>${note}</small></div>
+    const row = (seat, note, pts, win) => `<li class="${win ? 'is-win' : ''}" data-uid="${esc(g.players[seat].uid)}"><div class="cd-who"><b>${win ? '🏆 ' : ''}${esc(g.players[seat].name)}</b><small>${note}</small></div>
       <div class="bt-cards" style="--k:${g.players[seat].hand.length - 1}">${g.players[seat].hand.map((f) => cardHtml(f)).join('')}</div>
       <div class="cd-pts"><strong>${signed(pts)}</strong><small>累計 ${total(seat)}</small></div></li>`;
     return `<ol class="cd-result" data-n="${g.players.length}">${row(r.seat, r.stuck ? '手牌分數最少' : '出完了', r.gain, true)}

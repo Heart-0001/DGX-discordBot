@@ -8,6 +8,7 @@ import { openRules } from './board_rules.js';
 import { mockFrontier, setMockFrontierPush } from './frontier_mock.js';
 import { isMobile, lockPortrait } from './phone.js';
 import { bellHtml, turn } from './turn_alert.js';
+import { attachEmote, closeEmote, emoteBtnHtml, setMyUid, syncEmote } from './emote.js';
 import { isBad, picBack, picFailed } from './pic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -260,6 +261,7 @@ function applyState(next, moved = false) {
   const was = state?.room;
   T.take(next, moved === true);
   state = T.view;
+  if (state.my_uid) setMyUid(state.my_uid);
   if (was !== state.room) {      // 換桌：之前那桌的動畫、選到一半的牌都不算
     lastPlaySeen = lastJudgeSeen = submittedSeq = null;
     market = judgeShow = trailShow = joePickState = miraPickState = owenPickState = zoneModal = costModal = null;
@@ -364,7 +366,7 @@ function applyState(next, moved = false) {
 }
 
 const secsTo = (deadline) => deadline - Date.now() / 1000 - clock.skew;
-const myTurn = () => T.seat?.status === 'playing' && !!T.seat.game?.pending?.for_me;
+const myTurn = () => T.seat?.status === 'playing' && !!T.seat.game?.pending?.for_me && !T.seat.auto;
 function updateFabBadge() {
   if (!fab) return;
   const mine = myTurn(), seat = T.seat;
@@ -399,6 +401,8 @@ function build() {
           <input type="checkbox" id="fr-auto-cb"><span>自動閃身</span>
         </label>
         <button id="fr-disband" class="fr-btn fr-sm fr-disband" hidden title="解散牌桌（所有人回到未開房）">解散</button>
+        <button id="fr-auto-play" class="fr-btn fr-sm fr-auto-btn" type="button" aria-pressed="false" title="電腦代打" aria-label="電腦代打" hidden>🤖<span>&nbsp;代打</span></button>
+        ${emoteBtnHtml('fr-btn fr-sm')}
         ${bellHtml('fr-btn fr-sm')}
         <button id="fr-rules-btn" class="fr-btn fr-sm" title="完整規則" aria-label="完整規則">📖<span>&nbsp;規則</span></button>
         <button id="fr-close" class="fr-hbtn" title="關閉" aria-label="關閉荒野槍聲">✕</button>
@@ -442,6 +446,17 @@ function build() {
     }
   };
   $('fr-auto-cb').onchange = (e) => { run('auto_dodge', { enabled: !!e.target.checked }); };
+  $('fr-auto-play').onclick = () => { run('auto', { on: !state?.auto }); };
+  attachEmote(panel, {
+    getCtx: () => ({
+      visible: !panel.hidden && !mockMode,
+      game: 'frontier',
+      room: state?.room || 0,
+      myUid: state?.my_uid || null,
+      loggedIn: !!state?.logged_in,
+    }),
+    send: (room, to, emoji) => { sendFrontier('emote', { room, to, emoji }).catch(() => {}); },
+  });
   panel.addEventListener('click', onPanelClick);
   panel.addEventListener('change', onPanelChange);
   document.addEventListener('keydown', onKeyDown);
@@ -459,6 +474,7 @@ function open() {
 }
 
 function close() {
+  closeEmote(panel);
   if (!mockMode) sendFrontier('watch', { on: false }).catch(() => {});
   T.at = 'auto';
   panel.hidden = true;
@@ -579,6 +595,12 @@ function render() {
   autoWrap.hidden = !(g && state.status === 'playing' && g.players.some((p) => p.is_me));
   const dis = $('fr-disband');
   if (dis) dis.hidden = !(state.exists && (state.can_disband || mockMode));
+  const ap = $('fr-auto-play');
+  if (ap) {
+    ap.hidden = !state.can_auto;
+    ap.setAttribute('aria-pressed', String(!!state.auto));
+    ap.classList.toggle('is-on', !!state.auto);
+  }
   $('fr-back').hidden = mockMode;
   const back = state.room ? '房間列表' : '桌遊選單';
   $('fr-back').title = `回${back}`;
@@ -633,6 +655,7 @@ function render() {
   renderOverlay();
   updateTimer();
   updateConnBadge();
+  syncEmote(panel);
 }
 
 /** 名單右邊那一欄：勝敗，下面一行是最強和最常玩的角色 */
@@ -666,7 +689,7 @@ function renderLobby(body) {
     const btns = (v.is_host ? btn('start', '開始遊戲', 'bd-pri', !v.can_start) + btn('add_bot', '🤖 加電腦', '', full) + (bot ? btn('remove_bot', '減電腦') : '') : '')
       + (v.joined ? btn('leave', '離開') : full && !bot ? '' : btn('join', full ? '加入，電腦讓位' : '加入', 'bd-pri'));
     card = `<h3><span class="bd-room"><span>${esc(hostOf(v))}</span> 的房間</span><small>${members.length}/${v.max_players}</small></h3>
-      <ol class="bd-members">${members.map((m, i) => `<li><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name.replace(/^🤖\s*/u, ''))}${m.uid === v.my_uid ? '（你）' : ''}</span>
+      <ol class="bd-members">${members.map((m, i) => `<li data-uid="${esc(m.uid)}"><span class="bd-no">${i + 1}</span><span class="bd-mname">${m.bot ? '🤖 ' : ''}${esc(m.name.replace(/^🤖\s*/u, ''))}${m.uid === v.my_uid ? '（你）' : ''}</span>
         ${m.uid === v.host ? '<span class="bd-chip">房主</span>' : ''}<span class="bd-rate">${recordHtml(m)}</span></li>`).join('')}</ol>
       <fieldset class="bd-opts"><legend>擴充${host ? '' : '（房主決定）'}</legend>
         ${opt('exp_frontier', '🌵 邊城擴充', '多 25 張牌、8 名角色，3–8 人')}${opt('exp_events', '📜 事件牌堆', '第 2 輪起，每輪翻一張事件')}</fieldset>
@@ -730,7 +753,7 @@ function playerSeatHtml(p, { isTarget = false, isThreeTarget = false, col2 = fal
   const distTag = p.alive && p.distance != null ? `<span class="fr-dist" title="與你的距離">距離 ${p.distance}</span>` : '';
   const deadTag = p.alive ? '' : '<span class="fr-dead-tag">陣亡</span>';
   const targetA11y = isTarget ? ` role="button" tabindex="0" aria-label="${esc(`指定目標 ${p.name}`)}"` : '';
-  return `<div class="${cls}${col2 ? ' fr-col2' : ''}" data-target-uid="${esc(p.uid)}"${targetA11y}>
+  return `<div class="${cls}${col2 ? ' fr-col2' : ''}" data-target-uid="${esc(p.uid)}" data-uid="${esc(p.uid)}"${targetA11y}>
     <div class="fr-shead">
       ${charAv}
       <div class="fr-shead-txt">
@@ -876,7 +899,7 @@ function renderTable(body, g) {
   const myEquipsHtml = (me?.equips || []).map((eq) => equipChipHtml(eq, { usable: canUse(eq), selected: selectedGreenId === eq.id })).join('');
 
   const meCharAv = me?.char ? artHtml(ART.chars[me.char.key] || '', me.char.emoji, 'fr-char-av') : '';
-  const selfRow = me ? `<div class="fr-me-zone">
+  const selfRow = me ? `<div class="fr-me-zone" data-uid="${esc(me.uid)}">
     <div class="fr-me-info">
       <div class="fr-me-top">
         <b>${esc(me.name)}</b>${myRoleInfo}${threeHint}
@@ -973,7 +996,7 @@ function renderGameOver(body, g) {
   const rows = g.players.map((p) => {
     const won = winSet.has(p.uid);
     const charAv = p.char ? artHtml(ART.chars[p.char.key] || '', p.char.emoji, 'fr-char-av') : '';
-    return `<div class="fr-gorow${won ? ' fr-gowin' : ''}">
+    return `<div class="fr-gorow${won ? ' fr-gowin' : ''}" data-uid="${esc(p.uid)}">
       <span class="fr-goname">${won ? '🏆 ' : ''}${esc(p.name)}${p.is_me ? ' <em>(你)</em>' : ''}</span>
       ${roleBadgeHtml(p.role, p.role_name, p.role_emoji)}
       <span class="fr-gochar">${p.char ? `${charAv}<span>${esc(p.char.full_name)}</span>` : ''}</span>

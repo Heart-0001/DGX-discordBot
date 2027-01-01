@@ -450,6 +450,10 @@ html.pip .em-layer { display: none !important; }
 .du-chess .is-light.is-last { background: #e9d57c; } .du-chess .is-dark.is-last { background: #c29a3c; }
 .du-chess .is-light.is-sel { background: #a9cf8d; } .du-chess .is-dark.is-sel { background: #6fa75f; }
 .du-chess .is-check { background: radial-gradient(circle, #ff4a3a 25%, #d9432f 55%, transparent 100%), #a8734a; }
+/* 右鍵標記(duel_marks.js)：蓋在上一步、將軍的底色上，在棋子下面 */
+.du-cell.is-hl { box-shadow: inset 0 0 0 calc(var(--s) * .6) var(--hl); }
+.is-hl-red { --hl: rgba(240, 80, 60, .82); } .is-hl-yellow { --hl: rgba(255, 170, 0, .85); } .is-hl-green { --hl: rgba(127, 191, 46, .85); } .is-hl-blue { --hl: rgba(53, 168, 238, .82); }
+.du-arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; opacity: .82; }
 .du-rank, .du-file { position: absolute; font-style: normal; font-size: calc(var(--s) * .19); font-weight: 800; line-height: 1; pointer-events: none; }
 .du-rank { left: 4%; top: 5%; } .du-file { right: 5%; bottom: 4%; }
 .is-light .du-rank, .is-light .du-file { color: #93613a; } .is-dark .du-rank, .is-dark .du-file { color: #f0dcb6; }

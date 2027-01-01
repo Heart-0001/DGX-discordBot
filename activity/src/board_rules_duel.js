@@ -87,6 +87,11 @@ export const duelRules = {
         '兩個一樣的棋子都走得到時，會多寫原本在哪一行或哪一列。')}`],
       ['時間', CLOCK],
       ['怎麼操作', PLAY],
+      ['畫箭頭、標格子', `<p>想棋時可以用滑鼠右鍵在棋盤上做記號，只有自己看得到。手機沒有這個功能。</p>${ul(
+        '<b>標格子</b>：在格子上點右鍵。',
+        '<b>畫箭頭</b>：按住右鍵，從一格拖到另一格。照馬步拖，箭頭會自己轉彎。',
+        '同樣的記號再畫一次就會取消。左鍵點一下棋盤，或盤面走了一步，全部清掉。')}
+        <div class="rl-table"><table><thead><tr><th>先按住</th><th>標格子</th><th>畫箭頭</th></tr></thead><tbody><tr><td>不用按</td><td>紅</td><td>黃</td></tr><tr><td>Ctrl</td><td>黃</td><td>紅</td></tr><tr><td>Shift</td><td>綠</td><td>綠</td></tr><tr><td>Alt</td><td>藍</td><td>藍</td></tr></tbody></table></div>`],
     ],
   },
 };

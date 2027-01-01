@@ -1,5 +1,6 @@
 // 象棋、西洋棋：左邊大棋盤、右邊棋譜。兩款只差棋盤線和棋子怎麼畫；規則全在後端(games/duel.py)，前端只照 legal 標可以走的點、照 moves[].e 回放。
 import { act, art, esc, render, ui } from './boards.js';
+import { arrowsHtml, clearMarks, initMarks, justWiped, markClass, syncMarks } from './duel_marks.js';
 import { SPRITE, piece, upper } from './duel_pieces.js';
 
 const NAMES = {
@@ -89,6 +90,7 @@ function boardHtml(g) {
     n += 1;
     check = false;
   }
+  if (key === 'chess') syncMarks(n);
   const now = performance.now();
   if (seen.key !== key || n < seen.n) seen = { key, n, at: -9999 };
   else if (n > seen.n) seen = { key, n, at: n === seen.n + 1 ? now : -9999 };
@@ -103,7 +105,7 @@ function boardHtml(g) {
     const y = flip ? H - 1 - r : r;
     const pc = b[i];
     let cls = '';
-    if (key === 'chess') cls += (r + c) % 2 ? ' is-dark' : ' is-light';
+    if (key === 'chess') cls += ((r + c) % 2 ? ' is-dark' : ' is-light') + markClass(i);
     if (last && (i === last.f || i === last.t)) cls += ' is-last';
     if (i === sel) cls += ' is-sel';
     if (to.has(i)) cls += ' is-to';
@@ -129,7 +131,7 @@ function boardHtml(g) {
     return `<span>${red ? HAN[f] : f}</span>`;
   }).join('')}</div>`).join('') : '';
   const stamp = check && age < STAMP && g.phase !== 'gameover' ? `<div class="du-stamp" style="animation-delay:-${Math.round(age)}ms">將軍</div>` : '';
-  return `<div class="du-board du-${key}">${files}<div class="du-grid">${key === 'xiangqi' ? lines(flip) : SQUARES}${cells.map((x) => x[1]).join('')}${stamp}${promoHtml(g)}</div></div>`;
+  return `<div class="du-board du-${key}">${files}<div class="du-grid">${key === 'xiangqi' ? lines(flip) : SQUARES}${cells.map((x) => x[1]).join('')}${key === 'chess' ? arrowsHtml(flip) : ''}${stamp}${promoHtml(g)}</div></div>`;
 }
 
 function promoHtml(g) {
@@ -316,6 +318,7 @@ const duel = {
   init(panel, game) {
     document.body.insertAdjacentHTML('beforeend', SPRITE);
     initDrag(panel, game);
+    initMarks(panel, () => flipped(game() || {}));
   },
   sub(g) {
     const n = total(g);
@@ -327,11 +330,12 @@ const duel = {
       <div><b>誰先走</b>${seg(v, 'first', [['swap', '輪流'], ['host', '房主'], ['guest', '對手']])}</div>
       ${v.members.some((m) => m.bot) ? `<div><b>電腦</b>${seg(v, 'level', [['easy', '簡單'], ['normal', '普通'], ['hard', '困難']])}</div>` : ''}</div>`;
   },
-  opened() { seen = { key: '', n: 0, at: -9999 }; },      // 換桌：動畫重新算
+  opened() { seen = { key: '', n: 0, at: -9999 }; clearMarks(); },      // 換桌：動畫重新算
 
   step(g) {                                               // 換人走了：輪到我就回到現在的盤面
     if (g.pending?.mine || g.phase === 'gameover') ui.keepPly = null;
     delete ui.keepResign;
+    if (!total(g)) clearMarks();                          // 新的一局
   },
   table: (g, v) => `<div class="du-wrap">${boardHtml(g)}${sideHtml(g, v)}</div>`,
   modal: () => '',
@@ -353,8 +357,9 @@ const duel = {
     switch (d.act) {
       case 'sq': {
         const { sel, to } = marks(g);
+        const wiped = justWiped();
         if (to.has(i)) tryMove(g, sel, i);
-        else if (!isLive(g)) goTo(g, 'last');
+        else if (!isLive(g)) { if (!wiped) goTo(g, 'last'); }
         else { ui.sel = canPick(g, i) && sel !== i ? i : null; paint(g); }
         break;
       }

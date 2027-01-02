@@ -1,15 +1,20 @@
 """兩人對弈：象棋(xiangqi)、西洋棋(chess)。座位 0 = 先手(紅方 / 白方)。
 
+西洋棋跟電腦下可以開教練(games/coach.py)。
 盤面規則在 xiangqi_rules.py / chess_rules.py；這裡管輪流、計時、棋譜、悔棋 / 求和 / 認輸；電腦在 duel_ai.py(另開行程)。
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any, Optional
 
-from games import duel_ai
+from games import coach, duel_ai
 from games.board_base import BoardError, BoardGame
 from games.chess_rules import Chess
 from games.xiangqi_rules import Xiangqi
+
+log = logging.getLogger(__name__)
 
 T_MOVE = 900                 # 不計時的局：一步最多想這麼久，免得人走了棋局永遠卡著
 CLOCKS = {'5': (300, 3), '10': (600, 5), '20': (1200, 10)}      # 選項 → (每人秒數, 每走一步加幾秒)
@@ -23,6 +28,7 @@ class DuelGame(BoardGame):
     OPTIONS = {'clock': ('none', *CLOCKS), 'first': ('swap', 'host', 'guest'), 'level': ('normal', 'easy', 'hard')}
     RULES: type = Chess
     SIDES = ('先手', '後手')
+    coached = False              # 教練在旁邊看(只有西洋棋、跟電腦下的時候)
 
     @classmethod
     def seating(cls, players, options, prev, rng):
@@ -37,7 +43,7 @@ class DuelGame(BoardGame):
 
     def setup(self):
         s = self.s
-        clock = CLOCKS.get(s['options']['clock'])
+        clock = None if self.coached else CLOCKS.get(s['options']['clock'])
         s.update(moves=[], hist=[], offer=None, asked=[], result=None, clock=[clock[0]] * 2 if clock else None)
         self._pos = self.RULES()
         self._next()
@@ -134,13 +140,16 @@ class DuelGame(BoardGame):
         elif o['kind'] == 'draw':
             self._end(None, '雙方同意和棋')
         else:
-            for _ in range(2 if self._pos.turn == o['seat'] else 1):     # 退到又輪到他走
-                self._pos.unplay()
-                s['moves'].pop()
-                s['hist'].pop()
-            s['asked'] = []
+            self._back(2 if self._pos.turn == o['seat'] else 1)          # 退到又輪到他走
             self.announce('↩️', f'{self.name(o["seat"])} 悔棋')
             self._next()
+
+    def _back(self, n: int):
+        for _ in range(n):
+            self._pos.unplay()
+            self.s['moves'].pop()
+            self.s['hist'].pop()
+        self.s.update(asked=[], ok=None)
 
     def can_undo(self, seat: int) -> bool:
         return self.phase != 'gameover' and len(self.s['moves']) >= (2 if self._pos.turn == seat else 1)
@@ -153,9 +162,10 @@ class DuelGame(BoardGame):
     def view(self, uid: int) -> dict[str, Any]:
         s, me, pos = self.s, self.seat_of(uid), self._pos
         live = self.phase != 'gameover'
-        mine = live and me == pos.turn
+        kind, now = (self.pending['kind'], self.pending['seats']) if live else ('', [])
+        mine = me in now
         legal: dict[int, list[int]] = {}
-        if mine:
+        if mine and kind == 'move':
             for m in pos.legal():
                 x = pos.out(m)
                 to = legal.setdefault(x['f'], [])
@@ -164,11 +174,11 @@ class DuelGame(BoardGame):
         return {
             'key': self.KEY, 'phase': self.phase, 'step_seq': self.step_seq, 'me': me, 'options': s['options'],
             'players': [{'uid': str(p['uid']), 'name': p['name'], 'seat': i, 'side': self.SIDES[i], 'bot': self.is_bot(i),
-                         'active': live and pos.turn == i, 'left': s['clock'][i] if s['clock'] else None}
+                         'active': i in now, 'left': s['clock'][i] if s['clock'] else None}
                         for i, p in enumerate(self.players)],
             'start': pos.START, 'cells': pos.cells(), 'turn': pos.turn, 'moves': s['hist'], 'legal': legal,
             'offer': s['offer'], 'can_undo': me is not None and self.can_undo(me), 'result': s['result'],
-            'pending': {'kind': 'move', 'seats': [pos.turn], 'mine': mine} if live else None,
+            'pending': {'kind': kind, 'seats': now, 'mine': mine} if live else None, 'coach': s['options'].get('coach') if self.coached else None,
             'event': s['event'], 'winners': s['winners'], 'win_text': s['win_text'],
         }
 
@@ -192,3 +202,44 @@ class ChessGame(DuelGame):
     KEY = 'chess'
     RULES = Chess
     SIDES = ('白方', '黑方')
+    OPTIONS = {**DuelGame.OPTIONS, 'coach': ('off', 'stop', 'talk')}      # stop = 走錯先攔下來問要不要重想；talk = 只講評
+
+    @property
+    def coached(self) -> bool:
+        return self.s['options'].get('coach', 'off') != 'off' and sum(self.is_bot(i) for i in (0, 1)) == 1
+
+    async def think(self, seat: int) -> dict[str, Any]:
+        s = self.s
+        if not (self.coached and s['options']['coach'] == 'stop' and self.is_bot(seat) and s['moves'] and s.get('ok') != len(s['moves'])):
+            return await super().think(seat)
+        move = asyncio.ensure_future(super().think(seat))                # 一邊想下一步，一邊讓教練看真人剛剛那步
+        try:
+            try:
+                x = await asyncio.wait_for(coach.note(s['moves']), 10)
+            except Exception as e:
+                log.warning(f'🐴 教練看不了這步，照常下: {e!r}')
+                x = None
+            move.add_done_callback(coach.quiet)
+            return {'action': 'halt'} if x and x['grade'] in coach.BAD else await move
+        finally:
+            move.cancel()
+
+    def do_move(self, seat: int, a: dict):
+        if a.get('action') == 'halt' and self.coached and self.is_bot(seat):
+            self.set_pending('halt', [1 - seat], T_MOVE)
+            return
+        super().do_move(seat, a)
+
+    def do_halt(self, seat: int, a: dict):
+        """教練喊停：again = 收回剛剛那步重想；其他 = 就這樣走。"""
+        if a.get('again') is True:
+            self._back(1)
+        else:
+            self.s['ok'] = len(self.s['moves'])
+        self._next()
+
+    def timeout(self):
+        if self.pending and self.pending['kind'] == 'halt':
+            self.do_halt(self.pending['seats'][0], {})
+        else:
+            super().timeout()

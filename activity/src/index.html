@@ -26,6 +26,9 @@
       <div id="controls">
         <button id="c-play" class="act" title="暫停 / 繼續">⏸</button>
         <button id="c-skip" class="act" title="跳過這首">⏭</button>
+        <button id="c-stop" class="act" title="停止播放並清空佇列（按兩下確認）">⏹</button>
+        <button id="c-auto" class="act" aria-pressed="false" title="Autoplay：關閉（點一下開啟）">🔀</button>
+        <button id="c-rep" class="act" aria-pressed="false" title="循環模式：關閉（點一下切換單曲循環）">🔁</button>
         <label id="vol" title="音量"><span id="vol-ic">🔊</span><input id="vol-in" class="act" type="range" min="0" max="100" step="1" value="50"><span id="vol-val">50</span></label>
       </div>
     </section>
@@ -47,6 +50,14 @@
       <input id="q-input" maxlength="300" placeholder="歌名或 YouTube 網址">
       <div class="q-btns"><button type="submit" id="q-add" class="act" title="排到最後(播放清單會整串加)">加入</button><button type="button" id="q-next" class="act" title="下一首播">插入</button></div>
     </form>
+    <div id="q-actions">
+      <button type="button" id="q-uwu" class="act" title="隨機播放預設清單 (uwu)">🎲 uwu</button>
+      <button type="button" id="q-skipauto" class="act" data-off="1" title="換一首 Autoplay 推薦（Autoplay 開啟時才能用）">🔄 換推薦</button>
+      <button type="button" id="q-come" class="act" title="讓 Bot 移到你所在的語音頻道">🚚 叫過來</button>
+      <button type="button" id="q-dc" class="act" title="讓 Bot 離開語音頻道（按兩下確認）">👋 離開</button>
+      <button type="button" id="q-stop" class="act" title="停止播放並清空佇列（按兩下確認）">⏹ 停止</button>
+      <button type="button" id="q-auto" class="act" aria-pressed="false" title="Autoplay：關閉（點一下開啟）">🔀 Autoplay</button>
+    </div>
     <div id="q-now"></div>
     <div id="q-list"></div>
   </aside>

@@ -51,9 +51,10 @@ function arrowPath(from, to, flip) {
 function arrowsInner(flip) {
   const list = [...arrows].map(([k, color]) => [...k.split('-').map(Number), color]);
   if (pen && pen.to != null && pen.to !== pen.from) list.push([pen.from, pen.to, colorOf(pen.ev, true)]);
-  return list.map(([f, t, color]) => `<path d="${arrowPath(f, t, flip)}" fill="${INK[color]}"/>`).join('');
+  return [...extra, ...list].map(([f, t, color]) => `<path d="${arrowPath(f, t, flip)}" fill="${INK[color] || color}"/>`).join('');
 }
-export const arrowsHtml = (flip) => `<svg class="du-arrows" viewBox="0 0 8 8" aria-hidden="true">${arrowsInner(flip)}</svg>`;
+let extra = [];                                          // 教練畫的箭頭，左鍵清不掉
+export const arrowsHtml = (flip, more = []) => `<svg class="du-arrows" viewBox="0 0 8 8" aria-hidden="true">${arrowsInner(flip, extra = more)}</svg>`;
 
 /** isFlipped() = 現在棋盤有沒有翻過來 */
 export function initMarks(panel, isFlipped) {

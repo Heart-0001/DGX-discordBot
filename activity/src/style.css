@@ -126,11 +126,19 @@ body:hover #offset, #offset.show { opacity: 1; }
 #off-val { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ── 互動(live.js)：播放控制、佇列面板、表情反應、提示 ── */
-#controls { display: flex; gap: 10px; grid-column: 1 / -1; }   /* 窄畫面 #info 是 grid：控制列自己佔一整列 */
+#controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; grid-column: 1 / -1; }   /* 窄畫面 #info 是 grid：控制列自己佔一整列 */
 #controls button, #q-fab, #qpanel button, #react-bar button { border: 0; cursor: pointer; color: #fff; font: inherit; }
-#controls button { width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, .14); font-size: 17px; transition: background .2s, transform .15s; }
+#controls button { width: 38px; height: 38px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, .14); font-size: 16px; transition: background .2s, transform .15s, opacity .2s; }
 #controls button:hover:not(:disabled) { background: rgba(255, 255, 255, .28); }
 #controls button:active:not(:disabled) { transform: scale(.92); }
+#controls button:focus-visible, #vol-in:focus-visible, #qpanel button:focus-visible, #q-fab:focus-visible { outline: 2px solid rgba(143, 208, 255, .9); outline-offset: 2px; }
+#controls button[aria-pressed="false"]:not(:disabled), #q-actions button[aria-pressed="false"]:not(:disabled) { background: rgba(255, 255, 255, .08); opacity: .55; }
+#controls button[aria-pressed="false"]:hover:not(:disabled), #q-actions button[aria-pressed="false"]:hover:not(:disabled) { background: rgba(255, 255, 255, .2); opacity: .88; }
+#controls button[aria-pressed="true"], #q-actions button[aria-pressed="true"] { background: rgba(80, 160, 255, .48); box-shadow: inset 0 0 0 1px rgba(143, 208, 255, .75); }
+#controls button[aria-pressed="true"]:hover:not(:disabled), #q-actions button[aria-pressed="true"]:hover:not(:disabled) { background: rgba(80, 160, 255, .64); }
+#controls button.armed, #q-actions button.armed { background: rgba(235, 75, 75, .78); box-shadow: inset 0 0 0 1px rgba(255, 160, 160, .85); font-weight: 700; }
+#controls button.armed { width: auto; min-width: 62px; padding: 0 11px; border-radius: 20px; font-size: 13px; white-space: nowrap; }
+#controls button.armed:hover:not(:disabled), #q-actions button.armed:hover:not(:disabled) { background: rgba(245, 85, 85, .92); }
 button:disabled { opacity: .35; cursor: not-allowed; }
 #q-fab { position: fixed; top: 12px; right: 14px; z-index: 6; padding: 6px 12px; border-radius: 18px; font-size: 13px;
   background: rgba(0, 0, 0, .4); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, .14); }
@@ -153,6 +161,12 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 .q-btns button:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
 #q-add { background: rgba(80, 160, 255, .35); }
 #q-add:hover:not(:disabled) { background: rgba(80, 160, 255, .55); }
+#q-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#q-actions button { min-height: 32px; padding: 5px 4px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  background: rgba(255, 255, 255, .11); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background .2s, transform .15s, opacity .2s; }
+#q-actions button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
+#q-actions button:active:not(:disabled) { transform: scale(.95); }
 #q-list { flex: 1; min-height: 0; overflow-y: auto; }
 #qpanel .qh { margin: 8px 0 4px; font-size: 12px; color: rgba(255, 255, 255, .55); letter-spacing: .05em; }
 #qpanel .qh small { margin-left: .6em; color: #8fd0ff; }
@@ -191,10 +205,17 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.ok { border-left: 3px solid #5fe08a; }
 #toast.bad { border-left: 3px solid #ff7a7a; }
-#vol { display: flex; align-items: center; gap: 6px; margin-left: 6px; flex: 1; max-width: 240px; font-size: 15px; }
+#vol { display: flex; align-items: center; gap: 6px; flex: 1 0 160px; min-width: 150px; max-width: 320px; font-size: 15px; }
 #vol-in { flex: 1; min-width: 60px; accent-color: #fff; cursor: pointer; }
 #vol-in:disabled { cursor: not-allowed; opacity: .35; }
 #vol-val { min-width: 2em; font-size: 12px; color: rgba(255, 255, 255, .6); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px), (max-aspect-ratio: 1/1) {
+  #controls button { width: 44px; height: 44px; font-size: 17px; }
+  #controls button.armed { width: auto; min-width: 64px; padding: 0 12px; border-radius: 22px; font-size: 14px; }
+  #vol { flex-basis: 100%; max-width: none; }
+  .q-btns button, #q-actions button { min-height: 44px; }
+  #q-actions button { font-size: 13px; }
+}
 /* 寬畫面的歌詞模式：佇列固定在右邊一欄(不用按按鈕)；窄畫面 / 小視窗還是右上角按鈕開抽屜 */
 @media (min-width: 1000px) {
   html:not(.mode-lol):not(.pip) { --dock: clamp(260px, 22vw, 320px); }

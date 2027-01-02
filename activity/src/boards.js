@@ -81,6 +81,9 @@ export async function send(op, args = {}, game = cur, rush = false) {
 // rush = 比手快的動作(喊 UNO、抓人、搶出)：上一個還沒回來也照送
 export const act = (action, { seq = views[cur]?.game?.step_seq, rush = false } = {}) => send('act', { seq, action }, cur, rush);
 
+/** 只問問題，不動牌局(西洋棋教練)：不會鎖住畫面，答案直接回傳 */
+export const ask = (op, args) => sendBoard(cur, op, { room: T[cur].at, ...args });
+
 function showErr(text) {
   const el = $('.bd-err');
   el.textContent = text;

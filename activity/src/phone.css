@@ -43,6 +43,7 @@ html.is-mobile:not(.mode-lol):not(.pip) :is(.fr-fab, #q-fab) { top: calc(8px + v
 html.is-mobile #app { padding: calc(64px + var(--sat)) calc(6vw + var(--sar)) calc(64px + var(--sab)) calc(6vw + var(--sal)); }
 html.is-mobile.pip #app { padding: 10px 12px 8px; }
 html.is-mobile #controls button { flex: none; width: 46px; height: 46px; }
+html.is-mobile #controls button.armed { width: auto; min-width: 66px; padding: 0 12px; border-radius: 23px; font-size: 14px; }
 html.is-mobile #vol { max-width: none; } html.is-mobile #vol-in { height: 44px; }
 /* 沒有滑鼠可以滑過去，微調和表情列直接顯示 */
 html.is-mobile #offset { opacity: .8; bottom: calc(66px + var(--sab)); } html.is-mobile #offset button { width: 38px; height: 38px; font-size: 20px; }
@@ -54,6 +55,7 @@ html.is-mobile #qpanel { padding: calc(10px + var(--sat)) calc(14px + var(--sar)
 html.is-mobile #q-close { width: 44px; height: 44px; font-size: 17px; }
 html.is-mobile #q-input { min-height: 46px; font-size: 16px; }      /* 小於 16px，iPhone 點進去會自動放大整頁 */
 html.is-mobile .q-btns button { min-height: 46px; font-size: 16px; }
+html.is-mobile #q-actions button { min-height: 44px; font-size: 13.5px; }
 html.is-mobile #q-list { padding-bottom: calc(14px + var(--sab)); overscroll-behavior: contain; }
 html.is-mobile #qpanel .rm { width: 44px; height: 44px; font-size: 16px; }
 html.is-mobile #qpanel .qt span { font-size: 15px; } html.is-mobile #qpanel .qt small, html.is-mobile #qpanel .qh { font-size: 13px; }

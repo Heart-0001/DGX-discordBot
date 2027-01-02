@@ -9,6 +9,7 @@ const EMOJIS = ['👍', '😂', '🔥', '😭', '❤️', '🎉', '👏', '💀'
 const MAX_FLOAT = 40;          // 同時飄在畫面上的表情上限
 const TOAST_MS = 3200;
 const VOL_GAP = 150;           // ms：拖音量條時送出的最短間隔
+const CONFIRM_MS = 3000;       // ms：停止 / 離開按兩下確認的時限
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -94,7 +95,7 @@ let ws = null;
 let sid = '';
 let me = null;          // 登入的名字；null = 沒登入
 let canAuth = false;
-let queue = null;       // 最後一份 {type:'queue', current, queue, total, autoplay, paused, repeat}
+let queue = null;       // 最後一份 {type:'queue', current, queue, total, autoplay, autoplay_on, paused, repeat}
 let target = { g: '', c: '' };
 let volDrag = false;    // 正在拖音量條：別被伺服器推來的舊值拉回去
 let volSent = 0;
@@ -184,12 +185,17 @@ function connect() {
   };
 }
 
+function setTip(el, tip) {
+  el.dataset.title = tip;
+  if (me) el.title = tip;
+}
+
 // 沒登入：按鈕停用，滑過去說明原因
 function updateLock() {
   const why = me ? '' : canAuth ? '要先授權登入才能操作(重開 Activity 時按「授權」)' : '機器人還沒設定登入，暫時只能看';
   document.documentElement.classList.toggle('live-locked', !me);
   document.querySelectorAll('.act, #react-bar button').forEach((b) => {
-    b.disabled = !me;
+    b.disabled = !me || b.dataset.off === '1';
     if (b.dataset.title === undefined) b.dataset.title = b.title;
     b.title = why || b.dataset.title;
   });
@@ -230,6 +236,26 @@ export function toast(text, ok = true) {
   toast.t = setTimeout(() => { t.className = ''; }, TOAST_MS);
 }
 
+// 危險操作(停止、離開)按兩下確認：第一下變「確定？」，3 秒內再按才送出
+function bindConfirm(el, fn) {
+  let timer = 0;
+  const reset = () => {
+    clearTimeout(timer);
+    timer = 0;
+    if (!el.classList.contains('armed')) return;
+    el.classList.remove('armed');
+    el.textContent = el.dataset.orig;
+  };
+  el.onclick = () => {
+    if (el.disabled) return;
+    if (el.classList.contains('armed')) { reset(); fn(); return; }
+    el.dataset.orig = el.textContent;
+    el.classList.add('armed');
+    el.textContent = '確定？';
+    timer = setTimeout(reset, CONFIRM_MS);
+  };
+}
+
 // ── 佇列面板 ──
 function bindQueue() {
   if (bindQueue.done) return;
@@ -256,6 +282,16 @@ function bindQueue() {
   vol.addEventListener('change', () => { volDrag = false; send({ type: 'music', action: 'volume', level: +vol.value }); });
   $('c-play').onclick = () => send({ type: 'music', action: queue && queue.paused ? 'resume' : 'pause' });
   $('c-skip').onclick = () => send({ type: 'music', action: 'skip' });
+  bindConfirm($('c-stop'), () => send({ type: 'music', action: 'stop' }));
+  $('c-auto').onclick = () => send({ type: 'music', action: 'autoplay' });
+  $('c-rep').onclick = () => send({ type: 'music', action: 'repeat' });
+  // 佇列面板快捷按鈕(沒在播歌時也按得到)
+  $('q-uwu').onclick = () => send({ type: 'music', action: 'uwu' });
+  $('q-skipauto').onclick = () => send({ type: 'music', action: 'skipautoplay' });
+  $('q-come').onclick = () => send({ type: 'music', action: 'come' });
+  bindConfirm($('q-dc'), () => send({ type: 'music', action: 'disconnect' }));
+  bindConfirm($('q-stop'), () => send({ type: 'music', action: 'stop' }));
+  $('q-auto').onclick = $('c-auto').onclick;
   // 遊戲畫面的小歌詞條也留一組 ⏸ ⏭
   $('m-play').onclick = $('c-play').onclick;
   $('m-skip').onclick = $('c-skip').onclick;
@@ -291,8 +327,24 @@ function renderQueue() {
   $('q-count').textContent = q && q.total ? ` ${q.total}` : '';
   if (q && q.volume != null && !volDrag) { $('vol-in').value = q.volume; showVol(q.volume); }   // 別人調的也跟著動
   $('c-play').textContent = q && q.paused ? '▶' : '⏸';
-  $('c-play').title = q && q.paused ? '繼續播放' : '暫停';
+  setTip($('c-play'), q && q.paused ? '繼續播放' : '暫停');
   $('m-play').textContent = $('c-play').textContent;
+  const autoOn = Boolean(q && q.autoplay_on);
+  const autoTip = autoOn ? 'Autoplay：開啟（點一下關閉）' : 'Autoplay：關閉（點一下開啟）';
+  for (const el of [$('c-auto'), $('q-auto')]) {
+    el.setAttribute('aria-pressed', String(autoOn));
+    setTip(el, autoTip);
+  }
+  const skipAuto = $('q-skipauto');
+  skipAuto.dataset.off = autoOn ? '' : '1';
+  setTip(skipAuto, autoOn ? '換一首 Autoplay 推薦' : '換一首 Autoplay 推薦（Autoplay 開啟時才能用）');
+  const rep = (q && q.repeat) || 'off';
+  const repBtn = $('c-rep');
+  repBtn.textContent = rep === 'one' ? '🔂' : '🔁';
+  repBtn.setAttribute('aria-pressed', String(rep !== 'off'));
+  setTip(repBtn, rep === 'one' ? '循環模式：單曲循環（點一下切換全部循環）'
+    : rep === 'all' ? '循環模式：全部循環（點一下關閉）'
+    : '循環模式：關閉（點一下切換單曲循環）');
   if (!q) return;
   $('q-now').innerHTML = q.current ? `<div class="qh">正在播放${q.repeat !== 'off' ? `<small>循環 ${q.repeat === 'one' ? '單曲' : '全部'}</small>` : ''}</div><ul>${songRow(q.current)}</ul>`
     : '<div class="qh dim">目前沒有在播放，輸入歌名就會開始播</div>';

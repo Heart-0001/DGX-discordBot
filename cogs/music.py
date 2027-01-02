@@ -153,12 +153,13 @@ class MusicCog(commands.Cog):
             return {'title': s.get('title', ''), 'duration': s.get('duration') or 0, 'url': s.get('webpage_url', ''),
                     'by': s.get('requested_by', '')}
         if state is None:
-            return {'current': None, 'queue': [], 'total': 0, 'autoplay': None, 'paused': False, 'repeat': 'off',
+            return {'current': None, 'queue': [], 'total': 0, 'autoplay': None, 'autoplay_on': False, 'paused': False, 'repeat': 'off',
                     'volume': round(GuildMusicState.volume * 100), 'channel': vc.channel.id if vc and vc.channel else None}
         return {
             'current': item(state.current) if state.current else None,
             'queue': [item(s) for s in state.queue[:limit]], 'total': len(state.queue),
             'autoplay': item(state.autoplay_prefetch) if state.autoplay and state.autoplay_prefetch else None,
+            'autoplay_on': bool(state.autoplay),
             'paused': bool(vc and vc.is_paused()), 'repeat': state.repeat, 'volume': round(state.volume * 100),
             'channel': vc.channel.id if vc and vc.channel else None,
         }
@@ -217,9 +218,131 @@ class MusicCog(commands.Cog):
         self._start_song(guild.id, vc, state, first)
         return f'🎵 正在播放：{first["title"]}' + (f'(還有 {len(rest)} 首已加入隊列)' if rest else '')
 
+    REPEAT_CYCLE = {'off': 'one', 'one': 'all', 'all': 'off'}
+    REPEAT_LABELS = {'off': '❌ 關閉', 'one': '🔂 單曲循環', 'all': '🔁 全部循環'}
+
+    def _do_stop(self, guild_id: int, vc: Optional[discord.VoiceClient]) -> str:
+        """停止播放並清空隊列(留在頻道)；slash /stop 與 Activity 共用。"""
+        state = self.get_state(guild_id)
+        state.queue.clear()
+        state.current = None
+        state.autoplay_prefetch = None
+        state.stop_token += 1   # 讓 in-flight 的 _play_next 在 await 醒來後放棄
+        state.auto_uwu_hold = True   # 不然 watchdog 幾秒後又自動接 uwu，/stop 等於沒用
+        if vc:
+            vc.stop()
+        return '⏹️ 已停止並清空隊列'
+
+    def _do_autoplay(self, guild_id: int) -> bool:
+        """切換 Autoplay，剛開啟且正在播且佇列空時立刻預載；回傳切換後的開關狀態。"""
+        state = self.get_state(guild_id)
+        state.autoplay = not state.autoplay
+        # 剛開啟時，如果歌正在播且 queue 空，立刻開始預載
+        if state.autoplay and state.current and not state.queue and not state.autoplay_prefetch:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                asyncio.ensure_future(self._prefetch_autoplay(guild_id))
+        return state.autoplay
+
+    def _do_repeat(self, guild_id: int, vc: Optional[discord.VoiceClient]) -> str:
+        """切換循環模式(off → one → all → off)；沒在播丟 ValueError。"""
+        if not (vc and (vc.is_playing() or vc.is_paused())):
+            raise ValueError('目前沒有在播放')
+        state = self.get_state(guild_id)
+        state.repeat = self.REPEAT_CYCLE[state.repeat]
+        return state.repeat
+
+    async def _do_randomlist(
+        self,
+        guild_id: int,
+        vc: discord.VoiceClient,
+        songs: list[dict],
+        *,
+        requested_by: str = '',
+    ) -> tuple[str, Optional[dict], int]:
+        """打亂歌單並加入隊列或直接起播；slash /randomlist、/uwu 與 Activity 共用。"""
+        if requested_by:
+            for s in songs:
+                s['requested_by'] = requested_by
+        random.shuffle(songs)
+        log.info(f'隨機清單: {len(songs)} 首')
+        state = self.get_state(guild_id)
+        if vc.is_playing() or vc.is_paused():
+            state.queue.extend(songs)
+            return 'queued', None, len(songs)
+        first, rest = songs[0], songs[1:]
+        state.queue.extend(rest)
+        if not first.get('url'):
+            try:
+                await self._ensure_stream_url(first)
+            except Exception as e:
+                raise ValueError(f'無法取得串流：{e}') from e
+        try:
+            self._start_song(guild_id, vc, state, first)
+        except Exception as e:
+            raise ValueError(f'播放失敗：{e}') from e
+        return 'playing', first, len(rest)
+
+    @staticmethod
+    def _check_skipautoplay(state: GuildMusicState) -> None:
+        if not state.autoplay:
+            raise ValueError('Autoplay 目前是關閉的')
+        if not state.current:
+            raise ValueError('目前沒有在播放')
+
+    async def _do_skipautoplay(self, guild_id: int) -> Optional[dict]:
+        """清掉目前的 Autoplay 預載並硬排除，重新預載一首。"""
+        state = self.get_state(guild_id)
+        # #5: 把要跳過的那首抓出來當「硬排除」，讓新推薦不會又選回同一首
+        async with self._get_autoplay_lock(state):
+            old = state.autoplay_prefetch
+            state.autoplay_prefetch = None
+            excluded: set = set()
+            if old and old.get('title'):
+                excluded.add(old['title'].lower().strip())
+            if old:
+                if old.get('webpage_url'):
+                    state.history.append(old['webpage_url'])
+                    if len(state.history) > 20:
+                        state.history.pop(0)
+                if old.get('title'):
+                    state.history_titles.add(old['title'].lower().strip())
+        return await self._prefetch_autoplay(guild_id, exclude_titles=excluded)
+
+    async def _do_come(self, guild_id: int, vc: Optional[discord.VoiceClient], target: discord.VoiceChannel) -> None:
+        """讓 Bot 連進或移到 target 語音頻道，並更新 watchdog 紀錄。"""
+        if vc is None:
+            await target.connect()
+        else:
+            await vc.move_to(target)   # 移頻道不會中斷正在播的歌
+        state = self.get_state(guild_id)
+        state.voice_channel_id = target.id   # watchdog 斷線重連要回新頻道
+        self._manual_discard.discard(guild_id)
+
+    async def _do_disconnect(self, guild_id: Optional[int], vc: Optional[discord.VoiceClient]) -> str:
+        """清空狀態並離開語音頻道，標記手動離開避免 watchdog 拉回。"""
+        if not vc:
+            raise ValueError('Bot 不在語音頻道中')
+        state = self.get_state(guild_id)
+        state.queue.clear()
+        state.current = None
+        state.autoplay_prefetch = None
+        state.want_voice = False
+        state.voice_channel_id = None
+        if guild_id is not None:
+            self._manual_discard.add(guild_id)  # 別讓 watchdog 又把她拉回來
+        state.history.clear()
+        state.history_titles.clear()
+        vc.stop()
+        await vc.disconnect()
+        return '👋 已離開語音頻道'
+
     def web_control(self, guild: 'discord.Guild', member: 'discord.Member', action: str,
                     index: Optional[int] = None, url: str = '', level: Optional[int] = None) -> str:
-        """Activity 的暫停 / 繼續 / 跳過 / 移除 / 音量。remove 用位置 + 網址比對，避免別人剛好動過佇列刪錯首。"""
+        """Activity 的同步控制：暫停 / 繼續 / 跳過 / 停止 / Autoplay / 循環 / 移除 / 音量。remove 用位置 + 網址比對，避免別人剛好動過佇列刪錯首。"""
         err = self._check_member(guild, member)
         if err:
             raise ValueError(err)
@@ -242,6 +365,14 @@ class MusicCog(commands.Cog):
             state.repeat_skip = True
             vc.stop()
             return '⏭️ 已跳過'
+        if action == 'stop':
+            return self._do_stop(guild.id, vc)
+        if action == 'autoplay':
+            on = self._do_autoplay(guild.id)
+            return '🔀 自動播放已開啟' if on else '🔀 自動播放已關閉'
+        if action == 'repeat':
+            mode = self._do_repeat(guild.id, vc)
+            return f'循環模式：{self.REPEAT_LABELS[mode]}'
         if action == 'remove':
             q = state.queue
             if index is None or not 0 <= index < len(q) or (url and q[index].get('webpage_url') != url):
@@ -255,6 +386,48 @@ class MusicCog(commands.Cog):
             if vc and vc.source and isinstance(vc.source, discord.PCMVolumeTransformer):   # 跟 /volume 一樣，正在播的立刻生效
                 vc.source.volume = state.volume
             return f'🔊 音量 {level}%'
+        raise ValueError('不支援的操作')
+
+    async def web_action(self, guild: 'discord.Guild', member: 'discord.Member', action: str) -> str:
+        """Activity 的非同步控制：uwu / 換推薦 / 叫過來 / 離開。失敗一律丟 ValueError。"""
+        if action == 'come':
+            target = self._voice_of(member)
+            if target is None:
+                raise ValueError('請先加入語音頻道')
+            vc = guild.voice_client
+            if vc is not None and vc.channel == target:
+                raise ValueError(f'我已經在 {target.name} 了')
+            await self._do_come(guild.id, vc, target)
+            return f'🚚 已移到 {target.name}'
+        err = self._check_member(guild, member)
+        if err:
+            raise ValueError(err)
+        if action == 'uwu':
+            try:
+                songs = await self.fetch_info(UWU_PLAYLIST)
+            except Exception as e:
+                log.error(f'fetch_info 失敗(Activity uwu): {e}')
+                raise ValueError(f'無法取得音樂：{str(e)[:120]}')
+            if not songs:
+                raise ValueError('找不到音樂')
+            err = self._check_member(guild, member)
+            if err:
+                raise ValueError(err)
+            vc = guild.voice_client
+            if vc is None:
+                vc = await self._voice_of(member).connect()
+            kind, first, count = await self._do_randomlist(guild.id, vc, songs, requested_by=member.display_name)
+            if kind == 'queued':
+                return f'🎲 已隨機加入 {count} 首'
+            return f'🎲 隨機播放：{first["title"]}' + (f'(還有 {count} 首已加入隊列)' if count else '')
+        if action == 'skipautoplay':
+            self._check_skipautoplay(self.get_state(guild.id))
+            new = await self._do_skipautoplay(guild.id)
+            if not new:
+                raise ValueError('找不到新的推薦，佇列空了之後會再試一次')
+            return f'🔄 Autoplay 下一首改為：{new["title"]}'
+        if action == 'disconnect':
+            return await self._do_disconnect(guild.id, guild.voice_client)
         raise ValueError('不支援的操作')
 
     @staticmethod
@@ -1012,41 +1185,26 @@ class MusicCog(commands.Cog):
         vc = await self._connect_user_voice(interaction)
         if vc is None:
             return
-        state = self.get_state(interaction.guild_id)
         songs = await self._fetch_songs_or_reply(interaction, query)
         if songs is None:
             return
 
-        random.shuffle(songs)
-        log.info(f'隨機清單: {len(songs)} 首')
+        try:
+            kind, first, count = await self._do_randomlist(interaction.guild_id, vc, songs)
+        except ValueError as e:
+            await interaction.followup.send(f'❌ {e}')
+            return
 
-        if vc.is_playing() or vc.is_paused():
-            state.queue.extend(songs)
+        if kind == 'queued':
             embed = discord.Embed(
                 title='🔀 已隨機加入隊列',
-                description=f'打亂並加入了 **{len(songs)}** 首歌曲',
+                description=f'打亂並加入了 **{count}** 首歌曲',
                 color=discord.Color.green(),
             )
             await interaction.followup.send(embed=embed)
         else:
-            first, rest = songs[0], songs[1:]
-            state.queue.extend(rest)
-
-            if not first.get('url'):
-                try:
-                    await self._ensure_stream_url(first)
-                except Exception as e:
-                    await interaction.followup.send(f'❌ 無法取得串流：{e}')
-                    return
-
-            try:
-                self._start_song(interaction.guild_id, vc, state, first)
-            except Exception as e:
-                await interaction.followup.send(f'❌ 播放失敗：{e}')
-                return
-
             embed = self.song_embed('🔀 隨機播放', first, discord.Color.blue())
-            embed.set_footer(text=f'已隨機排列，還有 {len(rest)} 首在隊列中')
+            embed.set_footer(text=f'已隨機排列，還有 {count} 首在隊列中')
             await interaction.followup.send(embed=embed)
 
     @app_commands.command(name='uwu', description='隨機播放預設清單 (uwu)')
@@ -1215,32 +1373,14 @@ class MusicCog(commands.Cog):
     @app_commands.command(name='skipautoplay', description='跳過 Autoplay 預載的下一首，重新抓一首推薦')
     async def skipautoplay(self, interaction: discord.Interaction):
         state = self.get_state(interaction.guild_id)
-
-        if not state.autoplay:
-            await interaction.response.send_message('❌ Autoplay 目前是關閉的', ephemeral=True)
-            return
-        if not state.current:
-            await interaction.response.send_message('❌ 目前沒有在播放', ephemeral=True)
+        try:
+            self._check_skipautoplay(state)
+        except ValueError as e:
+            await interaction.response.send_message(f'❌ {e}', ephemeral=True)
             return
 
         await interaction.response.defer()
-
-        # #5: 把要跳過的那首抓出來當「硬排除」，讓新推薦不會又選回同一首
-        async with self._get_autoplay_lock(state):
-            old = state.autoplay_prefetch
-            state.autoplay_prefetch = None
-            excluded: set = set()
-            if old and old.get('title'):
-                excluded.add(old['title'].lower().strip())
-            if old:
-                if old.get('webpage_url'):
-                    state.history.append(old['webpage_url'])
-                    if len(state.history) > 20:
-                        state.history.pop(0)
-                if old.get('title'):
-                    state.history_titles.add(old['title'].lower().strip())
-
-        new = await self._prefetch_autoplay(interaction.guild_id, exclude_titles=excluded)
+        new = await self._do_skipautoplay(interaction.guild_id)
 
         if new:
             t = new['title']
@@ -1251,19 +1391,8 @@ class MusicCog(commands.Cog):
 
     @app_commands.command(name='stop', description='停止播放並清空隊列（留在頻道）')
     async def stop(self, interaction: discord.Interaction):
-        state = self.get_state(interaction.guild_id)
-        vc = interaction.guild.voice_client
-
-        state.queue.clear()
-        state.current = None
-        state.autoplay_prefetch = None
-        state.stop_token += 1   # 讓 in-flight 的 _play_next 在 await 醒來後放棄
-        state.auto_uwu_hold = True   # 不然 watchdog 幾秒後又自動接 uwu，/stop 等於沒用
-
-        if vc:
-            vc.stop()
-
-        await interaction.response.send_message('⏹️ 已停止並清空隊列')
+        msg = self._do_stop(interaction.guild_id, interaction.guild.voice_client)
+        await interaction.response.send_message(msg)
 
     @app_commands.command(name='queue', description='查看播放隊列')
     async def show_queue(self, interaction: discord.Interaction):
@@ -1364,30 +1493,20 @@ class MusicCog(commands.Cog):
 
     @app_commands.command(name='repeat', description='切換循環模式（off → one → all → off）')
     async def repeat(self, interaction: discord.Interaction):
-        vc = interaction.guild.voice_client
-        state = self.get_state(interaction.guild_id)
-
-        if not (vc and (vc.is_playing() or vc.is_paused())):
+        try:
+            mode = self._do_repeat(interaction.guild_id, interaction.guild.voice_client)
+        except ValueError:
             await interaction.response.send_message(
                 '❌ 目前沒有在播放音樂，請先用 `/play` 播放歌曲', ephemeral=True
             )
             return
-
-        cycle = {'off': 'one', 'one': 'all', 'all': 'off'}
-        state.repeat = cycle[state.repeat]
-
-        labels = {'off': '❌ 關閉', 'one': '🔂 單曲循環', 'all': '🔁 全部循環'}
-        await interaction.response.send_message(f'循環模式：**{labels[state.repeat]}**')
+        await interaction.response.send_message(f'循環模式：**{self.REPEAT_LABELS[mode]}**')
 
     @app_commands.command(name='autoplay', description='開啟/關閉自動播放（根據當前歌曲推薦）')
     async def autoplay(self, interaction: discord.Interaction):
-        state = self.get_state(interaction.guild_id)
-        state.autoplay = not state.autoplay
-        status = '✅ 開啟' if state.autoplay else '❌ 關閉'
+        on = self._do_autoplay(interaction.guild_id)
+        status = '✅ 開啟' if on else '❌ 關閉'
         await interaction.response.send_message(f'🔀 自動播放已 **{status}**')
-        # 剛開啟時，如果歌正在播且 queue 空，立刻開始預載
-        if state.autoplay and state.current and not state.queue and not state.autoplay_prefetch:
-            asyncio.ensure_future(self._prefetch_autoplay(interaction.guild_id))
 
     @app_commands.command(name='info', description='顯示 Bot 目前的連線與播放狀態')
     async def info(self, interaction: discord.Interaction):
@@ -1463,34 +1582,17 @@ class MusicCog(commands.Cog):
             await interaction.response.send_message(f'✅ 我已經在 **{target.name}** 了', ephemeral=True)
             return
         await interaction.response.defer()
-        if vc is None:
-            await target.connect()
-        else:
-            await vc.move_to(target)   # 移頻道不會中斷正在播的歌
-        state = self.get_state(interaction.guild_id)
-        state.voice_channel_id = target.id   # watchdog 斷線重連要回新頻道
-        self._manual_discard.discard(interaction.guild_id)
+        await self._do_come(interaction.guild_id, vc, target)
         await interaction.followup.send(f'🚚 已移到 **{target.name}**')
 
     @app_commands.command(name='disconnect', description='讓 Bot 離開語音頻道')
     async def disconnect(self, interaction: discord.Interaction):
-        vc = interaction.guild.voice_client
-        if vc:
-            state = self.get_state(interaction.guild_id)
-            state.queue.clear()
-            state.current = None
-            state.autoplay_prefetch = None
-            state.want_voice = False
-            state.voice_channel_id = None
-            if interaction.guild_id is not None:
-                self._manual_discard.add(interaction.guild_id)  # 別讓 watchdog 又把她拉回來
-            state.history.clear()
-            state.history_titles.clear()
-            vc.stop()
-            await vc.disconnect()
-            await interaction.response.send_message('👋 已離開語音頻道')
-        else:
-            await interaction.response.send_message('❌ Bot 不在語音頻道中', ephemeral=True)
+        try:
+            msg = await self._do_disconnect(interaction.guild_id, interaction.guild.voice_client)
+        except ValueError as e:
+            await interaction.response.send_message(f'❌ {e}', ephemeral=True)
+            return
+        await interaction.response.send_message(msg)
 
     # ── Voice watchdog：斷線自動重連 ──────────────────────────
     WATCHDOG_MAX_ATTEMPTS = 10

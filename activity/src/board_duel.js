@@ -1,6 +1,7 @@
 // 象棋、西洋棋：左邊大棋盤、右邊棋譜。兩款只差棋盤線和棋子怎麼畫；規則全在後端(games/duel.py)，前端只照 legal 標可以走的點、照 moves[].e 回放。
 import { act, art, esc, render, ui } from './boards.js';
 import { arrowsHtml, clearMarks, initMarks, justWiped, markClass, syncMarks } from './duel_marks.js';
+import { badgeHtml, barHtml, coachArrows, coachClick, coachHtml, hintSquare, leaveTry, openingOf, playTry, recordMark, retry, reviewing } from './duel_coach.js';
 import { SPRITE, piece, upper } from './duel_pieces.js';
 
 const NAMES = {
@@ -28,11 +29,14 @@ function boardAt(g, n) {
   for (const m of g.moves.slice(0, n)) for (const [i, c] of m.e) b[i] = c;
   return b;
 }
-const canPick = (g, i) => !!g.pending?.mine && isLive(g) && !ui.sent && sideOf(g.cells[i]) === g.me;
+const trying = (g) => { const t = retry(g); return t && t.legal && !t.d && !t.wait ? t : null; };      // 復盤時重試某一步
+const legalOf = (g) => trying(g)?.legal || g.legal;
+const cellOf = (g, i) => (retry(g) ? boardAt(g, retry(g).ply - 1)[i] : g.cells[i]);
+const canPick = (g, i) => (retry(g) ? !!trying(g)?.legal[i] : g.pending?.kind === 'move' && g.pending.mine && isLive(g) && !ui.sent && sideOf(g.cells[i]) === g.me);
 
 function marks(g) {
   const sel = ui.sel != null && canPick(g, ui.sel) ? ui.sel : null;
-  return { sel, to: new Set(sel == null ? [] : g.legal[sel] || []) };
+  return { sel, to: new Set(sel == null ? [] : legalOf(g)[sel] || []) };
 }
 // 選子只改 class，不重畫整盤(動畫和拖曳才不會斷)
 function paint(g) {
@@ -90,6 +94,15 @@ function boardHtml(g) {
     n += 1;
     check = false;
   }
+  const tried = retry(g)?.d;
+  if (tried) {                                            // 重試剛走完：直接擺出那一步
+    last = tried;
+    for (const [i, c] of tried.edits) b[i] = c;
+    n += 1;
+    check = false;
+  }
+  const ply = shownPly(g);
+  const spot = hintSquare(g, ply);
   if (key === 'chess') syncMarks(n);
   const now = performance.now();
   if (seen.key !== key || n < seen.n) seen = { key, n, at: -9999 };
@@ -108,6 +121,7 @@ function boardHtml(g) {
     if (key === 'chess') cls += ((r + c) % 2 ? ' is-dark' : ' is-light') + markClass(i);
     if (last && (i === last.f || i === last.t)) cls += ' is-last';
     if (i === sel) cls += ' is-sel';
+    if (i === spot) cls += ' is-hint';
     if (to.has(i)) cls += ' is-to';
     if (pc !== '.') cls += ' has-pc';
     if (check && pc.toLowerCase() === 'k' && sideOf(pc) === mover) cls += ' is-check';
@@ -122,7 +136,7 @@ function boardHtml(g) {
     }
     const where = key === 'chess' ? 'abcdefgh'[c] + (8 - r) : `第 ${r + 1} 列第 ${c + 1} 行`;
     const co = key === 'chess' ? `${x === 0 ? `<i class="du-rank">${8 - r}</i>` : ''}${y === 7 ? `<i class="du-file">${'abcdefgh'[c]}</i>` : ''}` : '';
-    cells.push([y * W + x, `<button class="du-cell${cls}" style="--x:${x};--y:${y}" data-act="sq" data-sq="${i}" data-k="q${i}" aria-label="${where}${pc === '.' ? '' : ` ${g.players[sideOf(pc)].side}${label(key, pc)}`}">${co}${inner}</button>`]);
+    cells.push([y * W + x, `<button class="du-cell${cls}" style="--x:${x};--y:${y}" data-act="sq" data-sq="${i}" data-k="q${i}" aria-label="${where}${pc === '.' ? '' : ` ${g.players[sideOf(pc)].side}${label(key, pc)}`}">${co}${inner}${last && i === last.t && last !== ui.sent ? badgeHtml(g, ply) : ''}</button>`]);
   }
   cells.sort((a, z) => a[0] - z[0]);                      // Tab 順序照畫面
   const files = key === 'xiangqi' ? [0, 1].map((bottom) => `<div class="du-files ${bottom ? 'is-bottom' : ''}">${Array.from({ length: 9 }, (_, k) => {
@@ -131,12 +145,13 @@ function boardHtml(g) {
     return `<span>${red ? HAN[f] : f}</span>`;
   }).join('')}</div>`).join('') : '';
   const stamp = check && age < STAMP && g.phase !== 'gameover' ? `<div class="du-stamp" style="animation-delay:-${Math.round(age)}ms">將軍</div>` : '';
-  return `<div class="du-board du-${key}">${files}<div class="du-grid">${key === 'xiangqi' ? lines(flip) : SQUARES}${cells.map((x) => x[1]).join('')}${key === 'chess' ? arrowsHtml(flip) : ''}${stamp}${promoHtml(g)}</div></div>`;
+  return `<div class="du-board du-${key}">${files}<div class="du-grid">${key === 'xiangqi' ? lines(flip) : SQUARES}${cells.map((x) => x[1]).join('')}${key === 'chess' ? arrowsHtml(flip, tried ? [] : coachArrows(g, ply)) : ''}${stamp}${promoHtml(g)}</div>${barHtml(g, ply, flip)}</div>`;
 }
 
 function promoHtml(g) {
-  if (!ui.promo || !g.pending?.mine) return '';
-  return `<div class="du-promo"><b>升變成什麼？</b><div>${['q', 'n', 'r', 'b'].map((c) => `<button data-act="promo" data-p="${c}" data-k="promo${c}">${piece('chess', g.me ? c : c.toUpperCase())}<span>${NAMES.chess[c]}</span></button>`).join('')}</div>
+  if (!ui.promo || !(g.pending?.mine || trying(g))) return '';
+  const dark = retry(g) ? (retry(g).ply - 1) % 2 : g.me;
+  return `<div class="du-promo"><b>升變成什麼？</b><div>${['q', 'n', 'r', 'b'].map((c) => `<button data-act="promo" data-p="${c}" data-k="promo${c}">${piece('chess', dark ? c : c.toUpperCase())}<span>${NAMES.chess[c]}</span></button>`).join('')}</div>
     <button class="bd-btn bd-quiet" data-act="nopromo">取消</button></div>`;
 }
 
@@ -169,7 +184,7 @@ function recordHtml(g) {
   const n = total(g);
   const at = shownPly(g);
   if (!n) return `<p class="du-empty">還沒開始走。${g.players[0].side}先走。</p>`;
-  const cell = (i) => (i < n ? `<button class="${i + 1 === at ? 'is-at' : ''}" data-act="ply" data-n="${i + 1}" data-k="m${i}">${moveText(g, g.moves[i], i)}</button>` : '<span></span>');
+  const cell = (i) => (i < n ? `<button class="${i + 1 === at ? 'is-at' : ''}" data-act="ply" data-n="${i + 1}" data-k="m${i}">${moveText(g, g.moves[i], i)}${recordMark(g, i + 1)}</button>` : '<span></span>');
   return Array.from({ length: Math.ceil(n / 2) }, (_, r) => `<li><i>${r + 1}</i>${cell(r * 2)}${cell(r * 2 + 1)}</li>`).join('');
 }
 
@@ -201,8 +216,8 @@ function sideHtml(g, v) {
   const at = shownPly(g);
   const n = total(g);
   const nav = (a, text, name, dis) => `<button data-act="nav" data-to="${a}" data-k="nav${a}" aria-label="${name}" title="${name}"${dis ? ' disabled' : ''}>${text}</button>`;
-  return `<aside class="du-side">${whoHtml(g, top)}
-    <section class="du-record"><header><b>棋譜</b><span>${at < n ? `正在看第 ${at} 步，共 ${n} 步` : n ? `${n} 步` : ''}</span></header>
+  return `<aside class="du-side${reviewing(g) ? ' is-review' : ''}">${whoHtml(g, top)}${coachHtml(g, at)}
+    <section class="du-record"><header><b>棋譜</b><span class="du-op">${esc(openingOf(g, at))}</span><span>${at < n ? `正在看第 ${at} 步，共 ${n} 步` : n ? `${n} 步` : ''}</span></header>
       <ol data-scroll="rec">${recordHtml(g)}</ol>
       <nav>${nav('first', '⏮', '開局', !at)}${nav('prev', '◀', '上一步', !at)}${nav('next', '▶', '下一步', at >= n)}${nav('last', '⏭', '回到現在', at >= n)}</nav></section>
     ${whoHtml(g, 1 - top)}${talkHtml(g, v)}
@@ -211,13 +226,14 @@ function sideHtml(g, v) {
 
 // ── 走棋 ──
 function tryMove(g, f, t, p) {
-  if (g.key === 'chess' && !p && g.cells[f].toLowerCase() === 'p' && (t < 8 || t >= 56)) {
+  if (g.key === 'chess' && !p && cellOf(g, f).toLowerCase() === 'p' && (t < 8 || t >= 56)) {
     ui.promo = { f, t };
     render();
     return;
   }
-  const mine = { f, t, p, n: total(g) };
   delete ui.promo;
+  if (retry(g)) { playTry(g, f, t, p); return; }
+  const mine = { f, t, p, n: total(g) };
   ui.sent = mine;
   ui.sel = null;
   render();
@@ -225,12 +241,13 @@ function tryMove(g, f, t, p) {
     if (ui.sent === mine) { delete ui.sent; render(); }    // 沒走成：棋子放回去
   });
 }
-function goTo(g, to) {
+function goTo(g, to, stay = false) {                     // stay = 就算是最後一步也算「正在看這一步」(復盤)
+  leaveTry();
   const n = total(g);
   const at = shownPly(g);
   const x = { first: 0, prev: at - 1, next: at + 1, last: n }[to] ?? to;
   const y = Math.max(0, Math.min(n, x));
-  ui.keepPly = y === n ? null : y;
+  ui.keepPly = y === n && !stay ? null : y;
   ui.sel = null;
   render();
 }
@@ -280,7 +297,7 @@ function initDrag(panel, game) {
     skipClick = performance.now() + 80;
     const g = game();
     const t = Number(cellAt(ev.clientX, ev.clientY)?.dataset.sq ?? -1);
-    if (g?.legal?.[i]?.includes(t) && canPick(g, i)) tryMove(g, i, t);
+    if (g?.legal && legalOf(g)[i]?.includes(t) && canPick(g, i)) tryMove(g, i, t);
     else if (g?.legal) { if (t !== i) ui.sel = null; paint(g); }
   });
   panel.addEventListener('pointercancel', stop);
@@ -323,19 +340,25 @@ const duel = {
   sub(g) {
     const n = total(g);
     const p = g.players[g.turn];
+    if (g.pending?.kind === 'halt') return g.pending.mine ? '教練喊停：要不要重想？' : '教練喊停，等他決定';
     return g.phase === 'gameover' ? g.win_text : `第 ${Math.floor(n / 2) + 1} 回合，${g.pending.mine ? '輪到你' : `輪到${p.side} ${p.name}`}`;
   },
   options(v) {
     return `<div class="bd-opts du-opts"><div><b>時間</b>${seg(v, 'clock', [['none', '不計時'], ['5', '5 分'], ['10', '10 分'], ['20', '20 分']])}</div>
       <div><b>誰先走</b>${seg(v, 'first', [['swap', '輪流'], ['host', '房主'], ['guest', '對手']])}</div>
-      ${v.members.some((m) => m.bot) ? `<div><b>電腦</b>${seg(v, 'level', [['easy', '簡單'], ['normal', '普通'], ['hard', '困難']])}</div>` : ''}</div>`;
+      ${v.members.some((m) => m.bot) ? `<div><b>電腦</b>${seg(v, 'level', [['easy', '簡單'], ['normal', '普通'], ['hard', '困難']])}</div>` : ''}
+      ${v.game_key !== 'chess' ? '' : v.members.some((m) => m.bot) ? `<div><b>教練</b>${seg(v, 'coach', [['off', '關'], ['stop', '會攔失誤'], ['talk', '只講評']])}</div>${(v.options.coach || 'off') === 'off' ? '' : '<p class="bd-note">🐴 馬哥會在旁邊講評，這局不計時。</p>'}` : '<p class="bd-note">🐴 加一個電腦，就能開教練邊下邊學。</p>'}</div>`;
   },
-  opened() { seen = { key: '', n: 0, at: -9999 }; clearMarks(); },      // 換桌：動畫重新算
+  opened() {                                              // 換桌：動畫重新算，上一桌的講評和看到第幾步都不算數
+    seen = { key: '', n: 0, at: -9999 };
+    clearMarks();
+    ui.keepReview = ui.keepTry = ui.keepPly = null;
+  },
 
   step(g) {                                               // 換人走了：輪到我就回到現在的盤面
-    if (g.pending?.mine || g.phase === 'gameover') ui.keepPly = null;
+    if (g.pending?.mine || (g.phase === 'gameover' && !ui.keepReview)) ui.keepPly = null;
     delete ui.keepResign;
-    if (!total(g)) clearMarks();                          // 新的一局
+    if (!total(g)) { clearMarks(); ui.keepReview = ui.keepTry = null; }      // 新的一局
   },
   table: (g, v) => `<div class="du-wrap">${boardHtml(g)}${sideHtml(g, v)}</div>`,
   modal: () => '',
@@ -354,12 +377,13 @@ const duel = {
   },
   click(d, g) {
     const i = Number(d.sq);
+    if (d.act.startsWith('co-') && coachClick(d, g, { act, goTo })) return;
     switch (d.act) {
       case 'sq': {
         const { sel, to } = marks(g);
         const wiped = justWiped();
         if (to.has(i)) tryMove(g, sel, i);
-        else if (!isLive(g)) { if (!wiped) goTo(g, 'last'); }
+        else if (!isLive(g) && !retry(g)) { if (!wiped) goTo(g, 'last'); }
         else { ui.sel = canPick(g, i) && sel !== i ? i : null; paint(g); }
         break;
       }

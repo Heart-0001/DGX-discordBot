@@ -8,7 +8,7 @@
 WebSocket api/live?g=伺服器&c=頻道&sid=
   下行 {type:'me', user, canAuth}；{type:'queue', ...MusicCog.queue_view}(變了才送)；
        {type:'react', emoji, name}(同頻道全部人)；{type:'toast', text, ok}
-  上行 {type:'react', emoji}；{type:'music', action:'pause'|'resume'|'skip'|'remove'|'volume', index, url, level, quiet}；
+  上行 {type:'react', emoji}；{type:'music', action:'pause'|'resume'|'skip'|'stop'|'autoplay'|'repeat'|'remove'|'volume'|'uwu'|'skipautoplay'|'come'|'disconnect', index, url, level, quiet}；
        {type:'add', query, next}
        {type:'fun', id, op, ...}：活動面板，轉給 cogs/fun_web.py(回覆和推播格式見那邊)
        {type:'board', id, game, op, ...}：霧港議會、暮影王庭、象棋、西洋棋，轉給 cogs/boards.py(格式見 tools/BOARD_PROTOCOL.md)
@@ -38,6 +38,7 @@ QUEUE_TICK = 1.0          # 秒：佇列變了沒的檢查間隔
 SESSION_TTL = 12 * 3600
 QUERY_MAX = 300
 YT_ID = re.compile(r'^[\w-]{11}$')
+ASYNC_MUSIC = frozenset(('uwu', 'skipautoplay', 'come', 'disconnect'))
 
 
 class ActLiveCog(commands.Cog):
@@ -49,6 +50,7 @@ class ActLiveCog(commands.Cog):
         self._socks: dict[int, set] = {}                # 頻道 → 開著的 WebSocket(廣播表情 / 操作結果)
         self._meta: dict = {}                           # WebSocket → (伺服器, 登入的 uid|None)：活動推播用
         self._adding: set[int] = set()                  # 正在點歌(搜尋中)的人，一次一首
+        self._acting: set[int] = set()                  # 正在跑非同步音樂操作的人，一次一個
 
     async def cog_load(self):
         self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
@@ -181,7 +183,10 @@ class ActLiveCog(commands.Cog):
                     elif member is None:
                         await self._toast(ws, '請先加入語音頻道', False)
                     elif kind == 'music':
-                        await self._music(ws, cid, guild, member, music, m)
+                        if str(m.get('action') or '') in ASYNC_MUSIC:
+                            asyncio.ensure_future(self._music_async(ws, cid, guild, member, music, m))
+                        else:
+                            await self._music(ws, cid, guild, member, music, m)
                     else:
                         asyncio.ensure_future(self._add(ws, cid, guild, member, music, m))
         except (ConnectionResetError, asyncio.CancelledError):
@@ -256,6 +261,30 @@ class ActLiveCog(commands.Cog):
             return
         if m.get('quiet'):   # 拖音量條途中：只套用，放開時(不帶 quiet)才廣播
             return
+        log.info(f'🎛️ Activity {member.display_name}: {text}')
+        await self._broadcast(cid, {'type': 'toast', 'text': f'{member.display_name}　{text}', 'ok': True})
+
+    async def _music_async(self, ws, cid: int, guild: discord.Guild, member: discord.Member, music, m: dict):
+        if member.id in self._acting:
+            await self._toast(ws, '上一個操作還在處理中', False)
+            return
+        action = str(m.get('action') or '')
+        self._acting.add(member.id)
+        try:
+            if action == 'uwu':
+                await self._toast(ws, '載入隨機清單中…', True)
+            elif action == 'skipautoplay':
+                await self._toast(ws, '重新抓取推薦中…', True)
+            text = await music.web_action(guild, member, action)
+        except ValueError as e:
+            await self._toast(ws, str(e), False)
+            return
+        except Exception as e:
+            log.exception(f'🎛️ Activity 音樂操作失敗({action}): {e!r}')
+            await self._toast(ws, '操作失敗', False)
+            return
+        finally:
+            self._acting.discard(member.id)
         log.info(f'🎛️ Activity {member.display_name}: {text}')
         await self._broadcast(cid, {'type': 'toast', 'text': f'{member.display_name}　{text}', 'ok': True})
 
